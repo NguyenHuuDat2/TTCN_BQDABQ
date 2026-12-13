@@ -1,6 +1,7 @@
+import { guiYeuCauGhi } from '../dang_nhap/xacThucApi'
 
 export type TonKho = {
-  id: number
+  id: number | null
   idChiNhanh: number
   tenChiNhanh: string
   idSanPham: number
@@ -11,7 +12,7 @@ export type TonKho = {
   giaBan: number
   soLuongHienCo: number
   nguongCanhBao: number | null
-  thoiGianCapNhat: string
+  thoiGianCapNhat: string | null
   trangThaiSanPham: string
 }
 
@@ -31,25 +32,19 @@ export type BienDongKho = {
 
 async function docJson<T>(response: Response): Promise<T> {
   if (!response.ok) {
-    let thongBao = `Yêu cầu thất bại (HTTP ${response.status}).`
-
-    if (response.status === 401) {
-      thongBao = 'Phiên đăng nhập đã hết hạn.'
-    } else if (response.status === 403) {
-      thongBao = 'Bạn không có quyền xem dữ liệu này.'
-    } else {
-      try {
-        const body = await response.json()
-        thongBao =
-          body.detail ?? body.message ?? body.thongBao ?? thongBao
-      } catch {
-        // Giữ thông báo mặc định.
-      }
+    const body = await response.json().catch(() => null)
+    const thongBaoMacDinh: Record<number, string> = {
+      400: 'Dữ liệu gửi lên không hợp lệ.',
+      401: 'Phiên đăng nhập đã hết hạn.',
+      403: 'Không có quyền thực hiện hoặc yêu cầu CSRF không hợp lệ.',
+      404: 'Không tìm thấy dữ liệu hoặc API.',
+      409: 'Dữ liệu tồn kho bị xung đột.',
+      500: 'Lỗi xử lý tại Backend.',
     }
-
-    throw new Error(thongBao)
+    const thongBao = body?.thongBao || body?.detail || body?.message ||
+      thongBaoMacDinh[response.status] || 'Yêu cầu thất bại.'
+    throw new Error(`${thongBao} (HTTP ${response.status})`)
   }
-
   return response.json() as Promise<T>
 }
 
@@ -61,7 +56,6 @@ export async function layDanhSachTonKho(
     cache: 'no-store',
     signal,
   })
-
   return docJson<TonKho[]>(response)
 }
 
@@ -73,6 +67,28 @@ export async function layLichSuBienDong(
     cache: 'no-store',
     signal,
   })
-
   return docJson<BienDongKho[]>(response)
+}
+
+export type NhapKhoRequest = {
+  idSanPham: number
+  soLuong: number
+  lyDo: string
+}
+
+export type NhapKhoResponse = {
+  idTonKho: number
+  soLuongHienCo: number
+  maChungTu: string
+}
+
+export async function nhapKho(
+  duLieu: NhapKhoRequest,
+): Promise<NhapKhoResponse> {
+  const response = await guiYeuCauGhi('/api/ton-kho/nhap-kho', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(duLieu),
+  })
+  return docJson<NhapKhoResponse>(response)
 }

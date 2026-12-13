@@ -92,7 +92,10 @@ export default function DangNhapPage({ onDangNhap }: Props) {
           </form>
 
           <p className="text-center text-secondary small mt-4 mb-0">
-            Dùng chung cho Admin, Cửa hàng trưởng và Thu ngân
+             Admin: demo_admin
+             <br/>Cửa hàng trưởng:demo_ql_a, demo_ql_b
+             <br/>Thu ngân: demo_tn, demo_tn_b
+            <br/>PosDemo1411!
           </p>
         </div>
       </section>

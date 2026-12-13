@@ -119,7 +119,7 @@ public class BaoMatConfig {
 
                 .requestMatchers(
                         HttpMethod.POST,
-                        "/api/quan-ly-ca"
+                        "/api/quan-ly-ca/phan-cong"
                 ).hasRole("MANAGER")
 
                 .requestMatchers(
@@ -163,6 +163,12 @@ public class BaoMatConfig {
                         "/api/ton-kho",
                         "/api/ton-kho/**"
                 ).hasAnyRole("ADMIN", "MANAGER")
+
+                .requestMatchers(
+                    HttpMethod.POST,
+                    "/api/ton-kho/nhap-kho"
+                ).hasRole("MANAGER")
+
 
                 .requestMatchers("/api/**").denyAll()
                 .anyRequest().permitAll()

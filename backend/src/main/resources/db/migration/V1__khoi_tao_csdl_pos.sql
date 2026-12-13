@@ -58,6 +58,10 @@ CREATE TABLE ton_kho (
     so_luong_hien_co INT NOT NULL,
     nguong_canh_bao INT,
     thoi_gian_cap_nhat DATETIME NOT NULL,
+
+    CONSTRAINT uq_ton_kho_chi_nhanh_san_pham
+        UNIQUE (id_chi_nhanh, id_san_pham),
+
     FOREIGN KEY (id_chi_nhanh) REFERENCES chi_nhanh(id),
     FOREIGN KEY (id_san_pham) REFERENCES san_pham(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

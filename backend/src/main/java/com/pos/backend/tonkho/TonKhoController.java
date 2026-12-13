@@ -1,4 +1,3 @@
-
 package com.pos.backend.tonkho;
 
 import java.math.BigDecimal;
@@ -12,6 +11,10 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
+import java.util.UUID;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 
 @RestController
 @RequestMapping("/api/ton-kho")
@@ -23,8 +26,19 @@ public class TonKhoController {
         this.jdbc = jdbc;
     }
 
+        public record NhapKhoRequest(
+            Long idSanPham,
+            Integer soLuong,
+            String lyDo
+    ) {}
+
+    public record NhapKhoResponse(
+            long idTonKho,
+            int soLuongHienCo,
+            String maChungTu
+    ) {}
     public record TonKhoResponse(
-            long id,
+            Long id,
             long idChiNhanh,
             String tenChiNhanh,
             long idSanPham,
@@ -59,6 +73,148 @@ public class TonKhoController {
             Long idChiNhanh
     ) {}
 
+    @PostMapping("/nhap-kho")
+    @Transactional
+    public NhapKhoResponse nhapKho(
+            @RequestBody NhapKhoRequest request,
+            Principal principal
+    ) {
+        NguoiDung nguoiDung = layNguoiDung(principal);
+
+        
+        if (!"MANAGER".equals(nguoiDung.maVaiTro())
+                || nguoiDung.idChiNhanh() == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Bạn không có quyền nhập kho."
+            );
+        }
+
+        
+        if (request == null
+                || request.idSanPham() == null
+                || request.idSanPham() <= 0
+                || request.soLuong() == null
+                || request.soLuong() <= 0) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Sản phẩm hoặc số lượng không hợp lệ."
+            );
+        }
+
+        String lyDo = request.lyDo() == null
+                ? "" : request.lyDo().strip();
+
+        if (lyDo.isEmpty() || lyDo.length() > 255) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Vui lòng nhập lý do, tối đa 255 ký tự."
+            );
+        }
+
+       
+        long idChiNhanh = nguoiDung.idChiNhanh();
+        long idSanPham = request.idSanPham();
+        int soLuong = request.soLuong();
+
+        Integer chiNhanhHopLe = jdbc.queryForObject("""
+                SELECT COUNT(*)
+                FROM chi_nhanh
+                WHERE id = ?
+                AND trang_thai = 'HOAT_DONG'
+                """, Integer.class, idChiNhanh);
+
+        if (chiNhanhHopLe == null || chiNhanhHopLe == 0) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Chi nhánh không còn hoạt động."
+            );
+        }
+
+
+        Integer tonTai = jdbc.queryForObject("""
+                SELECT COUNT(*)
+                FROM san_pham
+                WHERE id = ?
+                AND trang_thai = 'DANG_DUNG'
+                """, Integer.class, idSanPham);
+
+        if (tonTai == null || tonTai == 0) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Sản phẩm không tồn tại hoặc đã ngừng dùng."
+            );
+        }
+
+        jdbc.update("""
+                INSERT INTO ton_kho
+                    (id_chi_nhanh, id_san_pham,
+                    so_luong_hien_co, nguong_canh_bao,
+                    thoi_gian_cap_nhat)
+                VALUES (?, ?, 0, NULL, NOW())
+                ON DUPLICATE KEY UPDATE id = id
+                """, idChiNhanh, idSanPham);
+
+  
+        int soDong = jdbc.update("""
+                UPDATE ton_kho
+                SET so_luong_hien_co = so_luong_hien_co + ?,
+                    thoi_gian_cap_nhat = NOW()
+                WHERE id_chi_nhanh = ?
+                AND id_san_pham = ?
+                AND so_luong_hien_co <= ?
+                """,
+                soLuong,
+                idChiNhanh,
+                idSanPham,
+                Integer.MAX_VALUE - soLuong
+        );
+
+        if (soDong != 1) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Không thể cập nhật số lượng tồn kho."
+            );
+        }
+
+
+        Long idTonKho = jdbc.queryForObject("""
+                SELECT id
+                FROM ton_kho
+                WHERE id_chi_nhanh = ?
+                AND id_san_pham = ?
+                """, Long.class, idChiNhanh, idSanPham);
+
+        String maChungTu = "NK-" + UUID.randomUUID();
+
+        jdbc.update("""
+                INSERT INTO bien_dong_kho
+                    (id_ton_kho, loai_bien_dong,
+                    so_luong_thay_doi, ma_chung_tu,
+                    ly_do, id_nguoi_thuc_hien,
+                    thoi_gian_tao)
+                VALUES (?, 'NHAP_KHO', ?, ?, ?, ?, NOW())
+                """,
+                idTonKho,
+                soLuong,
+                maChungTu,
+                lyDo,
+                nguoiDung.id()
+        );
+
+        Integer tonMoi = jdbc.queryForObject("""
+                SELECT so_luong_hien_co
+                FROM ton_kho
+                WHERE id = ?
+                """, Integer.class, idTonKho);
+
+        return new NhapKhoResponse(
+                idTonKho,
+                tonMoi,
+                maChungTu
+        );
+    }
+
     @GetMapping
     public List<TonKhoResponse> layDanhSach(
             Principal principal,
@@ -70,27 +226,35 @@ public class TonKhoController {
 
         return jdbc.query("""
                 SELECT k.id,
-                       k.id_chi_nhanh,
+                       cn.id AS id_chi_nhanh,
                        cn.ten_chi_nhanh,
-                       k.id_san_pham,
+                       sp.id AS id_san_pham,
                        sp.ma_san_pham,
                        sp.ma_vach,
                        sp.ten_san_pham,
                        sp.don_vi_tinh,
                        sp.gia_ban,
-                       k.so_luong_hien_co,
+                       COALESCE(k.so_luong_hien_co, 0) AS so_luong_hien_co,
                        k.nguong_canh_bao,
                        k.thoi_gian_cap_nhat,
                        sp.trang_thai AS trang_thai_san_pham
-                FROM ton_kho k
-                JOIN chi_nhanh cn ON cn.id = k.id_chi_nhanh
-                JOIN san_pham sp ON sp.id = k.id_san_pham
-                WHERE (? IS NULL OR k.id_chi_nhanh = ?)
+                FROM chi_nhanh cn
+                CROSS JOIN san_pham sp
+                LEFT JOIN ton_kho k
+                    ON k.id_chi_nhanh = cn.id
+                   AND k.id_san_pham = sp.id
+                WHERE (? IS NULL OR cn.id = ?)
+                  AND (k.id IS NOT NULL OR (
+                       cn.trang_thai = 'HOAT_DONG'
+                       AND sp.trang_thai = 'DANG_DUNG'
+                  ))
                 ORDER BY cn.ten_chi_nhanh,
                          sp.ten_san_pham,
-                         k.id
-                """, (rs, i) -> new TonKhoResponse(
-                rs.getLong("id"),
+                         sp.id
+                """, (rs, i) -> {
+            var thoiGian = rs.getTimestamp("thoi_gian_cap_nhat");
+            return new TonKhoResponse(
+                rs.getObject("id", Long.class),
                 rs.getLong("id_chi_nhanh"),
                 rs.getString("ten_chi_nhanh"),
                 rs.getLong("id_san_pham"),
@@ -101,9 +265,10 @@ public class TonKhoController {
                 rs.getBigDecimal("gia_ban"),
                 rs.getInt("so_luong_hien_co"),
                 (Integer) rs.getObject("nguong_canh_bao"),
-                rs.getTimestamp("thoi_gian_cap_nhat").toLocalDateTime(),
+                thoiGian == null ? null : thoiGian.toLocalDateTime(),
                 rs.getString("trang_thai_san_pham")
-        ), idLoc, idLoc);
+            );
+        }, idLoc, idLoc);
     }
 
     @GetMapping("/bien-dong")

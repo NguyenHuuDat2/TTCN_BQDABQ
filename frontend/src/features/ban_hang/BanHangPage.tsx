@@ -956,62 +956,41 @@ export default function BanHangPage() {
   return (
     <section className="container-fluid p-2 p-lg-3 text-start pos-page">
       <style>{`
-        .pos-page .pos-payment-card {
-          position: sticky;
-          top: .75rem;
-          max-height: calc(100dvh - 1.5rem);
-          overflow-y: auto;
-          overscroll-behavior: contain;
-          scrollbar-width: thin;
+        .pos-page .pos-workspace {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr);
+          grid-template-areas: "scan" "cart" "pay";
+          gap: .75rem;
+          align-items: start;
         }
-        .pos-page .pos-cart-list {
-          max-height: clamp(100px, 18vh, 180px);
-          overflow-y: auto;
-          overscroll-behavior: contain;
-          scrollbar-width: thin;
+        .pos-page .pos-scan-panel { grid-area: scan; min-width: 0; }
+        .pos-page .pos-cart-panel { grid-area: cart; min-width: 0; }
+        .pos-page .pos-pay-panel { grid-area: pay; min-width: 0; }
+        @media (min-width: 1200px) {
+          .pos-page .pos-workspace {
+            grid-template-columns: minmax(0, 1.8fr) minmax(320px, 1fr);
+            grid-template-areas: "cart scan" "cart pay";
+            grid-template-rows: auto 1fr;
+          }
         }
-        .pos-page .form-control,
-        .pos-page .form-select {
-          min-height: 36px;
-          padding-top: .35rem;
-          padding-bottom: .35rem;
+        .pos-page .pos-cart-list { min-height: 180px; }
+        .pos-page .pos-cart-row {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr) auto;
+          align-items: center;
+          gap: .5rem 1rem;
         }
-        .pos-page .pos-payment-card .btn {
-          min-height: 34px;
-        }
+        .pos-page .pos-cart-row > div { min-width: 0; }
+        .pos-page .pos-cart-row strong { overflow-wrap: anywhere; }
+        .pos-page .pos-cart-row .pos-cart-controls { margin-top: 0 !important; }
         .pos-page .pos-payment-submit {
-          position: sticky;
-          bottom: -1px;
-          z-index: 3;
-          background: #fff;
+          background: white;
           padding-top: .6rem;
           margin-top: .6rem;
-          box-shadow: 0 -8px 12px rgba(255,255,255,.96);
         }
-        .pos-page .pos-summary {
-          font-size: .9rem;
-          line-height: 1.35;
-        }
-        @media (max-width: 991.98px) {
-          .pos-page .pos-payment-card {
-            position: static;
-            max-height: none;
-            overflow: visible;
-          }
-          .pos-page .pos-cart-list {
-            max-height: 32vh;
-          }
-        }
-        @media (min-width: 992px) and (max-height: 760px) {
-          .pos-page .pos-cart-list {
-            max-height: 14vh;
-          }
-          .pos-page .pos-payment-card {
-            padding: .7rem !important;
-          }
-          .pos-page .pos-payment-card .pos-section-gap {
-            margin-top: .55rem !important;
-          }
+        .pos-page .pos-summary { font-size: .95rem; }
+        @media (max-width: 575.98px) {
+          .pos-page .pos-cart-row { grid-template-columns: minmax(0, 1fr); }
         }
       `}</style>
 
@@ -1020,11 +999,11 @@ export default function BanHangPage() {
         <span className="small text-secondary">POS</span>
       </div>
 
-      <div className="row g-2 align-items-start">
-        <div className="col-12 col-lg-7">
+      <div className="pos-workspace">
+        <div className="pos-scan-panel">
           <section className="card rounded-3 shadow-sm p-2 p-xl-3">
             <div className="d-flex justify-content-between align-items-center mb-2">
-              <h2 className="h6 fw-semibold mb-0">Sản phẩm</h2>
+              <h2 className="h6 fw-semibold mb-0">Quét mã sản phẩm</h2>
               <button
                 type="button"
                 className="btn btn-sm btn-outline-primary"
@@ -1043,7 +1022,7 @@ export default function BanHangPage() {
                 type="search"
                 className="form-control"
                 aria-label="Tìm sản phẩm"
-                placeholder="Tên, mã sản phẩm hoặc mã vạch"
+                placeholder="Nhập tay tên, mã sản phẩm hoặc mã vạch khi cần"
                 value={tuKhoa}
                 disabled={khoaGio}
                 autoComplete="off"
@@ -1085,7 +1064,7 @@ export default function BanHangPage() {
               aria-controls="pos-danh-sach"
               onClick={() => setMoDanhSach((cu) => !cu)}
             >
-              <strong className="small">Danh sách sản phẩm</strong>
+              <strong className="small">Thêm sản phẩm thủ công</strong>
               <span className="small">
                 {moDanhSach ? 'Thu gọn' : 'Mở danh sách'}
                 {!dangTai && !loiDanhSach && ` (${ketQua.length})`}
@@ -1137,10 +1116,10 @@ export default function BanHangPage() {
           </section>
         </div>
 
-        <div className="col-12 col-lg-5">
-          <aside className="card rounded-3 shadow-sm p-2 p-xl-3 pos-payment-card">
+        <div className="pos-cart-panel">
+          <section className="card rounded-3 shadow-sm p-3">
             <div className="d-flex justify-content-between align-items-center mb-2">
-              <h2 className="h6 fw-semibold mb-0">
+              <h2 className="h5 fw-semibold mb-0">
                 <ShoppingCart size={18} className="text-primary me-2" />
                 Giỏ hàng
               </h2>
@@ -1187,10 +1166,10 @@ export default function BanHangPage() {
                 const sp = dong.sanPham
 
                 return (
-                  <div key={sp.id} className="border-bottom py-2">
+                  <div key={sp.id} className="pos-cart-row border-bottom py-3">
                     <div className="d-flex justify-content-between align-items-start gap-2">
                       <div style={{ minWidth: 0 }}>
-                        <strong className="small">{sp.tenSanPham}</strong>
+                        <strong>{sp.tenSanPham}</strong>
                         <div className="small text-secondary">
                           {tienViet.format(sp.giaBan)} / {sp.donViTinh}
                         </div>
@@ -1199,7 +1178,7 @@ export default function BanHangPage() {
                         {tienViet.format(thanhTienTheoXu(dong) / 100)}
                       </strong>
                     </div>
-                    <div className="d-flex align-items-center gap-2 mt-1">
+                    <div className="pos-cart-controls d-flex align-items-center gap-2 mt-1">
                       <button
                         type="button"
                         aria-label={`Giảm ${sp.tenSanPham}`}
@@ -1209,7 +1188,7 @@ export default function BanHangPage() {
                       >
                         <Minus size={13} />
                       </button>
-                      <span className="small">{dong.soLuong}</span>
+                      <span className="fw-semibold px-1">{dong.soLuong}</span>
                       <button
                         type="button"
                         aria-label={`Tăng ${sp.tenSanPham}`}
@@ -1235,12 +1214,22 @@ export default function BanHangPage() {
             </div>
 
             {gioHang.length > 0 && (
-              <>
-                <div className="d-flex justify-content-between small text-secondary mt-2">
-                  <span>{gioHang.length} mặt hàng · {tongSoLuong} sản phẩm</span>
-                  <span>{tienViet.format(tongTheoXu / 100)}</span>
-                </div>
+              <div className="d-flex flex-wrap gap-2 justify-content-between align-items-center mt-3">
+                <span className="text-secondary">{gioHang.length} mặt hàng · {tongSoLuong} sản phẩm</span>
+                <strong className="fs-5">{tienViet.format(tongTheoXu / 100)}</strong>
+              </div>
+            )}
+          </section>
+        </div>
 
+        <div className="pos-pay-panel">
+          <aside className="card rounded-3 shadow-sm p-3 pos-payment-card">
+            <h2 className="h5 fw-semibold mb-2">Thanh toán</h2>
+            {gioHang.length === 0 && (
+              <p className="text-secondary small mb-0">Chưa có sản phẩm trong giỏ hàng.</p>
+            )}
+            {gioHang.length > 0 && (
+              <>
                 <fieldset disabled={khoaGio} className="border-0 p-0 m-0 pos-section-gap mt-2">
                   <legend className="small fw-semibold mb-1">Khách hàng</legend>
                   <form onSubmit={timKhachHang}>
