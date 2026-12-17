@@ -79,6 +79,36 @@ public class KhachHangController {
         ), tuKhoaTim, mauTim, mauTim);
     }
 
+    public record TrangKhachHang(long tong, List<KhachHangResponse> danhSach) {}
+
+    @GetMapping(params = "phanTrang=true")
+    public TrangKhachHang layDanhSachPhanTrang(
+            @RequestParam(name="tuKhoa", defaultValue="") String tuKhoa,
+            @RequestParam(name="trang", defaultValue="0") int trang,
+            @RequestParam(name="kichThuoc", defaultValue="10") int kichThuoc,
+            @RequestParam(name="sapXep", defaultValue="MOI") String sapXep) {
+        if (trang < 0 || trang > 100000 || kichThuoc < 1 || kichThuoc > 100 || tuKhoa.length() > 255) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Tham số lọc hoặc phân trang không hợp lệ.");
+        }
+        String orderBy = switch(sapXep) {
+            case "", "MOI" -> "k.ngay_dang_ky DESC,k.id DESC";
+            case "CU" -> "k.ngay_dang_ky ASC,k.id ASC";
+            case "TEN" -> "k.ho_ten ASC,k.id ASC";
+            case "TEN_GIAM" -> "k.ho_ten DESC,k.id ASC";
+            case "DIEM" -> "k.diem_hien_co DESC,k.id DESC";
+            default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Sắp xếp không hợp lệ.");
+        };
+        String tim=tuKhoa.strip(), mau="%"+tim+"%";
+        String where=" FROM khach_hang k WHERE (? = '' OR k.ho_ten LIKE ? OR k.so_dien_thoai LIKE ?)";
+        Long tong=jdbc.queryForObject("SELECT COUNT(*)"+where,Long.class,tim,mau,mau);
+        List<KhachHangResponse> ds=jdbc.query("""
+                SELECT k.id,k.ho_ten,k.so_dien_thoai,k.diem_hien_co,
+                       DATE_FORMAT(k.ngay_dang_ky, '%d/%m/%Y %H:%i') AS ngay_dang_ky,k.trang_thai
+                """+where+" ORDER BY "+orderBy+" LIMIT ? OFFSET ?", (rs,i)->new KhachHangResponse(
+                rs.getLong("id"),rs.getString("ho_ten"),rs.getString("so_dien_thoai"),rs.getInt("diem_hien_co"),rs.getString("ngay_dang_ky"),rs.getString("trang_thai")),tim,mau,mau,kichThuoc,(long)trang*kichThuoc);
+        return new TrangKhachHang(tong==null?0:tong,ds);
+    }
+
     @GetMapping("/{id}")
     public KhachHangResponse layChiTiet(@PathVariable long id) {
         return docKhachHang(id);

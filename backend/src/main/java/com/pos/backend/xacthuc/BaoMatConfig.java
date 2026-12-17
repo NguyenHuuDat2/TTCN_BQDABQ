@@ -166,9 +166,106 @@ public class BaoMatConfig {
 
                 .requestMatchers(
                     HttpMethod.POST,
-                    "/api/ton-kho/nhap-kho"
+                    "/api/ton-kho/nhap-kho",
+                    "/api/ton-kho/nhap-kho/nhieu-san-pham"
                 ).hasRole("MANAGER")
 
+             
+                .requestMatchers(
+                    HttpMethod.GET,
+                    "/api/ban-hang/ton-kha-dung"
+                ).hasRole("CASHIER")
+
+        
+                .requestMatchers(
+                    HttpMethod.GET,
+                    "/api/dieu-chuyen",
+                    "/api/dieu-chuyen/**"
+                ).hasAnyRole("ADMIN", "MANAGER")
+
+              
+                .requestMatchers(
+                    HttpMethod.PUT,
+                    "/api/dieu-chuyen/thong-bao/*/da-doc"
+                ).hasAnyRole("ADMIN", "MANAGER")
+
+                .requestMatchers(
+                    HttpMethod.PUT,
+                    "/api/dieu-chuyen/*"
+                ).hasRole("MANAGER")
+
+                
+                .requestMatchers(
+                    HttpMethod.POST,
+                    "/api/dieu-chuyen/*/xac-nhan-chi-phi",
+                    "/api/dieu-chuyen/*/xu-ly-chenh-lech"
+                ).hasRole("ADMIN")
+
+                
+                .requestMatchers(
+                    HttpMethod.POST,
+                    "/api/dieu-chuyen/*/chi-phi"
+                ).hasAnyRole("ADMIN", "MANAGER")
+
+            
+                .requestMatchers(
+                    HttpMethod.POST,
+                    "/api/dieu-chuyen",
+                    "/api/dieu-chuyen/*/gui",
+                    "/api/dieu-chuyen/*/duyet",
+                    "/api/dieu-chuyen/*/tu-choi",
+                    "/api/dieu-chuyen/*/huy",
+                    "/api/dieu-chuyen/*/van-chuyen",
+                    "/api/dieu-chuyen/*/xuat",
+                    "/api/dieu-chuyen/*/nhan",
+                    "/api/dieu-chuyen/*/xac-minh"
+                ).hasRole("MANAGER")
+
+
+                .requestMatchers(
+                    HttpMethod.GET,
+                    "/api/thong-bao",
+                    "/api/thong-bao/tong-hop",
+                    "/api/quan-ly/thong-bao",
+                    "/api/quan-ly/thong-bao/tong-hop"
+                ).hasAnyRole("ADMIN", "MANAGER", "CASHIER")
+
+                .requestMatchers(
+                    HttpMethod.PUT,
+                    "/api/thong-bao/*/da-doc",
+                    "/api/thong-bao/da-doc-tat-ca",
+                    "/api/quan-ly/thong-bao/*/da-doc",
+                    "/api/quan-ly/thong-bao/da-doc-tat-ca"
+                ).hasAnyRole("ADMIN", "MANAGER", "CASHIER")
+
+                                .requestMatchers(
+                    HttpMethod.GET,
+                    "/api/lich-su-ban-hang/bo-loc",
+                    "/api/lich-su-ban-hang/hoa-don",
+                    "/api/lich-su-ban-hang/hoa-don/*"
+                ).hasAnyRole("ADMIN", "MANAGER", "CASHIER")
+
+               
+                .requestMatchers(
+                    HttpMethod.GET,
+                    "/api/lich-su-ban-hang/nhan-vien",
+                    "/api/lich-su-ban-hang/nhan-vien/*"
+                ).hasRole("MANAGER")
+
+               
+                .requestMatchers(
+                    HttpMethod.GET,
+                    "/api/bao-cao-pos/bo-loc",
+                    "/api/bao-cao-pos/tong-quan",
+                    "/api/bao-cao-pos/doanh-so"
+                ).hasAnyRole("ADMIN", "MANAGER", "CASHIER")
+
+          
+                .requestMatchers(
+                    HttpMethod.GET,
+                    "/api/bao-cao-pos/kho",
+                    "/api/bao-cao-pos/doi-soat"
+                ).hasAnyRole("ADMIN", "MANAGER")
 
                 .requestMatchers("/api/**").denyAll()
                 .anyRequest().permitAll()

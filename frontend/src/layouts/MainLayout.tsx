@@ -1,9 +1,7 @@
-
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import {
   ArrowLeftRight,
-  Bell,
   ChartColumn,
   CircleUserRound,
   ClipboardCheck,
@@ -14,6 +12,7 @@ import {
   Package,
   PanelLeftClose,
   PanelLeftOpen,
+  ReceiptText,
   ShoppingCart,
   Store,
   Tags,
@@ -23,10 +22,10 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import {
-  guiYeuCauGhi,
   type TaiKhoanHienTai,
   type VaiTro,
 } from '../features/dang_nhap/xacThucApi'
+import ChuongThongBao from '../features/thong_bao/ChuongThongBao'
 
 type MucMenu = {
   path: string
@@ -39,15 +38,6 @@ type Props = {
   onDangXuat: () => Promise<void>
 }
 
-type ThongBaoHeader = {
-  id: number
-  tieuDe: string
-  noiDung: string
-  loai: string
-  thoiGian: string
-  daDoc: boolean
-}
-
 export const menuAdmin: MucMenu[] = [
   { path: '/tong-quan', label: 'Tổng quan', icon: LayoutDashboard },
   { path: '/chi-nhanh', label: 'Chi nhánh', icon: Store },
@@ -57,6 +47,7 @@ export const menuAdmin: MucMenu[] = [
   { path: '/ton-kho', label: 'Tồn kho', icon: Warehouse },
   { path: '/dieu-chuyen', label: 'Điều chuyển', icon: ArrowLeftRight },
   { path: '/thu-ngan/doi-soat', label: 'Đối soát ca', icon: ClipboardCheck },
+  { path: '/lich-su-ban-hang', label: 'Lịch sử bán hàng', icon: ReceiptText },
   { path: '/bao-cao', label: 'Báo cáo', icon: ChartColumn },
 ]
 
@@ -65,12 +56,16 @@ export const menuThuNgan: MucMenu[] = [
   { path: '/ban-hang', label: 'Bán hàng POS', icon: ShoppingCart },
   { path: '/thu-ngan/ca', label: 'Ca thu ngân', icon: Clock3 },
   { path: '/thu-ngan/khach-hang', label: 'Khách hàng', icon: Users },
+  { path: '/lich-su-ban-hang', label: 'Hóa đơn của tôi', icon: ReceiptText },
+  { path: '/bao-cao', label: 'Doanh số của tôi', icon: ChartColumn },
 ]
 
 export const menuCuaHangTruong: MucMenu[] = [
   { path: '/chi-nhanh/tong-quan', label: 'Tổng quan', icon: LayoutDashboard },
   { path: '/thu-ngan/doi-soat', label: 'Đối soát ca', icon: ClipboardCheck },
   { path: '/chi-nhanh/quan-ly-ca', label: 'Quản lý ca', icon: Clock3 },
+  { path: '/chi-nhanh/nhan-vien', label: 'Nhân viên', icon: Users },
+  { path: '/lich-su-ban-hang', label: 'Lịch sử bán hàng', icon: ReceiptText },
   { path: '/ton-kho', label: 'Tồn kho', icon: Warehouse },
   { path: '/dieu-chuyen', label: 'Điều chuyển', icon: ArrowLeftRight },
   { path: '/bao-cao', label: 'Báo cáo', icon: ChartColumn },
@@ -140,46 +135,11 @@ export default function MainLayout({ taiKhoan, onDangXuat }: Props) {
   const tenTrang = menu.find((muc) => muc.path === pathname)?.label ?? 'Tổng quan'
 
   const [thuGon, setThuGon] = useState(false)
-  const [hopMo, setHopMo] = useState<'tai-khoan' | 'thong-bao' | null>(null)
+  const [hopMo, setHopMo] = useState<'tai-khoan' | null>(null)
   const [dangThoat, setDangThoat] = useState(false)
-
-  const [danhSachThongBao, setDanhSachThongBao] = useState<ThongBaoHeader[]>([])
-  const [dangTaiThongBao, setDangTaiThongBao] = useState(false)
-  const [loiThongBao, setLoiThongBao] = useState('')
-
-  const soThongBaoChuaDoc = danhSachThongBao.filter(
-    (x) => !x.daDoc,
-  ).length
 
   const khuVucHeader = useRef<HTMLDivElement>(null)
   const menuMobile = useRef<HTMLDialogElement>(null)
-
-  const taiThongBao = useCallback(async () => {
-    setDangTaiThongBao(true)
-    setLoiThongBao('')
-
-    try {
-      const res = await fetch('/api/quan-ly/thong-bao', {
-        credentials: 'same-origin',
-        cache: 'no-store',
-      })
-
-      if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`)
-      }
-
-      const data: ThongBaoHeader[] = await res.json()
-      setDanhSachThongBao(data)
-    } catch {
-      setLoiThongBao('Không tải được danh sách thông báo.')
-    } finally {
-      setDangTaiThongBao(false)
-    }
-  }, [])
-
-  useEffect(() => {
-    void taiThongBao()
-  }, [taiThongBao])
 
   useEffect(() => {
     if (!hopMo) return
@@ -206,27 +166,6 @@ export default function MainLayout({ taiKhoan, onDangXuat }: Props) {
     }
   }, [hopMo])
 
-  async function danhDauDaDoc(id: number) {
-    try {
-      const res = await guiYeuCauGhi(
-        `/api/quan-ly/thong-bao/${id}/da-doc`,
-        { method: 'PUT' },
-      )
-
-      if (!res.ok) {
-        throw new Error('Không cập nhật được thông báo.')
-      }
-
-      setDanhSachThongBao((ds) =>
-        ds.map((x) =>
-          x.id === id ? { ...x, daDoc: true } : x,
-        ),
-      )
-    } catch {
-      setLoiThongBao('Không thể cập nhật trạng thái thông báo.')
-    }
-  }
-
   async function thoatTaiKhoan() {
     if (dangThoat) return
 
@@ -242,12 +181,6 @@ export default function MainLayout({ taiKhoan, onDangXuat }: Props) {
   function moMenuMobile() {
     setHopMo(null)
     menuMobile.current?.showModal()
-  }
-
-  function tenLoaiThongBao(loai: string) {
-    if (loai === 'KHUYEN_MAI') return 'Khuyến mãi'
-    if (loai === 'DIEU_CHUYEN') return 'Điều chuyển'
-    return loai
   }
 
   return (
@@ -286,159 +219,58 @@ export default function MainLayout({ taiKhoan, onDangXuat }: Props) {
           {taiKhoan.tenVaiTro} / {tenTrang}
         </div>
 
-        <div
-          ref={khuVucHeader}
-          className="ms-auto d-flex align-items-center gap-2 position-relative"
-        >
-          <button
-            type="button"
-            className="btn btn-light rounded-circle position-relative"
-            aria-label={`Thông báo, ${soThongBaoChuaDoc} chưa đọc`}
-            aria-expanded={hopMo === 'thong-bao'}
-            onClick={() => {
-              const dangMo = hopMo === 'thong-bao'
-              setHopMo(dangMo ? null : 'thong-bao')
-              if (!dangMo) void taiThongBao()
-            }}
-          >
-            <Bell size={18} />
+        <div className="ms-auto d-flex align-items-center gap-2 position-relative">
+          <ChuongThongBao idTaiKhoan={taiKhoan.id} />
 
-            {soThongBaoChuaDoc > 0 && (
-              <span className="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger">
-                {soThongBaoChuaDoc > 99 ? '99+' : soThongBaoChuaDoc}
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            className="btn btn-outline-primary d-inline-flex align-items-center gap-2"
-            aria-label="Tài khoản"
-            aria-expanded={hopMo === 'tai-khoan'}
-            onClick={() => setHopMo(
-              hopMo === 'tai-khoan' ? null : 'tai-khoan',
-            )}
-          >
-            <CircleUserRound size={18} />
-            <span className="d-none d-sm-inline">Tài khoản</span>
-          </button>
-
-          {hopMo && (
-            <div
-              className="position-absolute top-100 end-0 mt-2 bg-white border rounded-3 shadow-sm overflow-hidden"
-              style={{
-                width: hopMo === 'thong-bao'
-                  ? 'min(360px, 90vw)'
-                  : 'min(280px, 90vw)',
-              }}
+          <div ref={khuVucHeader} className="position-relative">
+            <button
+              type="button"
+              className="btn btn-outline-primary d-inline-flex align-items-center gap-2"
+              aria-label="Tài khoản"
+              aria-expanded={hopMo === 'tai-khoan'}
+              onClick={() => setHopMo(
+                hopMo === 'tai-khoan' ? null : 'tai-khoan',
+              )}
             >
-              {hopMo === 'thong-bao' ? (
+              <CircleUserRound size={18} />
+              <span className="d-none d-sm-inline">Tài khoản</span>
+            </button>
+
+            {hopMo === 'tai-khoan' && (
+              <div
+                className="position-absolute top-100 end-0 mt-2 bg-white border rounded-3 shadow-sm overflow-hidden"
+                style={{ width: 'min(280px, 90vw)' }}
+              >
                 <div className="p-3">
-                  <div className="d-flex justify-content-between align-items-center mb-3">
-                    <h2 className="h6 mb-0">Thông báo</h2>
-                    <span className="badge text-bg-primary">
-                      {soThongBaoChuaDoc} chưa đọc
-                    </span>
+                  <div className="fw-semibold">
+                    {taiKhoan.hoTen}
                   </div>
 
-                  {dangTaiThongBao && (
-                    <p className="small text-secondary mb-2">
-                      Đang tải thông báo...
-                    </p>
-                  )}
+                  <div className="small text-secondary">
+                    {taiKhoan.tenVaiTro}
+                  </div>
 
-                  {loiThongBao && (
-                    <div className="small text-danger mb-2" role="alert">
-                      {loiThongBao}
+                  {taiKhoan.tenChiNhanh && (
+                    <div className="small text-secondary">
+                      {taiKhoan.tenChiNhanh}
                     </div>
                   )}
+                </div>
 
-                  <div
-                    className="overflow-auto"
-                    style={{ maxHeight: 350 }}
-                  >
-                    {!dangTaiThongBao && danhSachThongBao.length === 0 && (
-                      <p className="small text-secondary mb-0">
-                        Chưa có thông báo.
-                      </p>
-                    )}
-
-                    {danhSachThongBao.map((x) => (
-                      <button
-                        key={x.id}
-                        type="button"
-                        className={`w-100 text-start border-0 rounded-2 p-2 mb-1 ${
-                          x.daDoc ? 'bg-white' : 'bg-light'
-                        }`}
-                        onClick={() => {
-                          if (!x.daDoc) void danhDauDaDoc(x.id)
-                        }}
-                      >
-                        <div className="d-flex justify-content-between align-items-start gap-2">
-                          <strong className="small">
-                            {x.tieuDe}
-                          </strong>
-
-                          {!x.daDoc && (
-                            <span className="badge text-bg-primary">
-                              Mới
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="small text-secondary mt-1">
-                          {x.noiDung}
-                        </div>
-
-                        <div className="small text-secondary mt-1">
-                          {tenLoaiThongBao(x.loai)} · {x.thoiGian}
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-
+                <div className="border-top p-2">
                   <button
                     type="button"
-                    className="btn btn-sm btn-outline-secondary w-100 mt-2"
-                    disabled={dangTaiThongBao}
-                    onClick={() => void taiThongBao()}
+                    className="btn btn-light text-danger w-100 d-flex align-items-center gap-2"
+                    disabled={dangThoat}
+                    onClick={() => void thoatTaiKhoan()}
                   >
-                    Làm mới thông báo
+                    <LogOut size={16} />
+                    {dangThoat ? 'Đang đăng xuất…' : 'Đăng xuất'}
                   </button>
                 </div>
-              ) : (
-                <>
-                  <div className="p-3">
-                    <div className="fw-semibold">
-                      {taiKhoan.hoTen}
-                    </div>
-
-                    <div className="small text-secondary">
-                      {taiKhoan.tenVaiTro}
-                    </div>
-
-                    {taiKhoan.tenChiNhanh && (
-                      <div className="small text-secondary">
-                        {taiKhoan.tenChiNhanh}
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="border-top p-2">
-                    <button
-                      type="button"
-                      className="btn btn-light text-danger w-100 d-flex align-items-center gap-2"
-                      disabled={dangThoat}
-                      onClick={() => void thoatTaiKhoan()}
-                    >
-                      <LogOut size={16} />
-                      {dangThoat ? 'Đang đăng xuất…' : 'Đăng xuất'}
-                    </button>
-                  </div>
-                </>
-              )}
-            </div>
-          )}
+              </div>
+            )}
+          </div>
         </div>
       </header>
 

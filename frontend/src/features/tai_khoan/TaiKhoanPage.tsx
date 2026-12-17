@@ -1,3 +1,5 @@
+import CanhBaoLoi from '../../components/CanhBaoLoi'
+import PhanTrang, { usePhanTrang } from '../../components/PhanTrang'
 
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Eye, Pencil, Plus, Search, X } from 'lucide-react'
@@ -72,6 +74,8 @@ export default function TaiKhoanPage() {
     setCuaSo(null)
   }
 
+  const phanTrang = usePhanTrang(ketQua, [{value:"ten",label:"Họ tên A–Z",lay:x=>x.hoTen},{value:"ten_giam",label:"Họ tên Z–A",lay:x=>x.hoTen,giam:true},{value:"cn",label:"Chi nhánh",lay:x=>x.tenChiNhanh},{value:"vt",label:"Vai trò",lay:x=>x.tenVaiTro}], JSON.stringify([tuKhoa,locVaiTro,locTrangThai]))
+
   return (
     <section className="w-100 p-3 p-md-4 text-start">
       <h1 className="h3 fw-bold mb-4">Quản lý tài khoản nhân viên</h1>
@@ -117,10 +121,11 @@ export default function TaiKhoanPage() {
         </div>
       </div>
 
-      {thongBao && <div role="status" className="alert alert-success py-2">{thongBao}</div>}
-      {loi && <div role="alert" className="alert alert-danger py-2">{loi}</div>}
+      {!loi && thongBao && <CanhBaoLoi loai="thanh-cong" noiDung={thongBao} onDong={() => setThongBao('')} />}
+      {loi && <CanhBaoLoi noiDung={loi} onDong={() => setLoi('')} />}
 
       <div className="table-responsive bg-white border rounded-3">
+        <PhanTrang {...phanTrang} busy={dangTai} />
         <table className="table table-hover align-middle mb-0">
           <thead className="table-light text-nowrap">
             <tr>
@@ -134,7 +139,7 @@ export default function TaiKhoanPage() {
             </tr>
           </thead>
           <tbody>
-            {ketQua.map((tk) => (
+            {phanTrang.danhSach.map((tk) => (
               <tr key={tk.id}>
                 <td className="px-3 fw-semibold">{tk.hoTen}</td>
                 <td>{tk.tenDangNhap}</td>
@@ -169,6 +174,7 @@ export default function TaiKhoanPage() {
             )}
           </tbody>
         </table>
+        <PhanTrang {...phanTrang} busy={dangTai} chiNut/>
       </div>
 
       {cuaSo && tuyChon && (
@@ -278,7 +284,7 @@ function CuaSoTaiKhoan({
         </div>
 
         <div className="p-3 p-md-4">
-          {loi && <p className="alert alert-danger py-2" role="alert">{loi}</p>}
+          {loi && <CanhBaoLoi noiDung={loi} onDong={() => setLoi('')} />}
 
           <fieldset disabled={chiXem || dangLuu} className="row g-3">
             <label className="col-12">

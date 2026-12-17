@@ -1,9 +1,12 @@
+import CanhBaoLoi from '../../components/CanhBaoLoi'
+import PhanTrang, { usePhanTrang, mocThoiGian } from '../../components/PhanTrang'
 import { useEffect, useState, type FormEvent } from 'react'
+import { useOutletContext } from 'react-router-dom'
 import { History, Lock, LockOpen, Pencil, Plus, RefreshCw, Search, X } from 'lucide-react'
 import {
   capNhatKhachHang,
   capNhatTrangThaiKhachHang,
-  layDanhSachKhachHang,
+  layKhachHangPhanTrang,
   layLichSuDiem,
   taoKhachHang,
   type KhachHang,
@@ -43,7 +46,14 @@ function moTaLichSu(ghiChu: string) {
 }
 
 export default function KhachHangPage() {
+  const taiKhoan = useOutletContext<{ maVaiTro: string } | null>()
+  const coQuyenSua = taiKhoan?.maVaiTro === 'ADMIN' || taiKhoan?.maVaiTro === 'MANAGER'
   const [danhSach, setDanhSach] = useState<KhachHang[]>([])
+  const [tong, setTong] = useState(0)
+  const [trang, setTrang] = useState(0)
+  const [kichThuoc, setKichThuoc] = useState(10)
+  const [sapXep, setSapXep] = useState('MOI')
+  const [lanTai, setLanTai] = useState(0)
   const [tuKhoa, setTuKhoa] = useState('')
   const [tuKhoaDaTim, setTuKhoaDaTim] = useState('')
   const [dangTai, setDangTai] = useState(true)
@@ -55,51 +65,47 @@ export default function KhachHangPage() {
   const [dangTaiLichSu, setDangTaiLichSu] = useState(false)
   const [form, setForm] = useState({ hoTen: '', soDienThoai: '' })
 
-  async function taiDanhSach(tuKhoaTim = tuKhoaDaTim, signal?: AbortSignal) {
-    const ds = await layDanhSachKhachHang(tuKhoaTim, signal)
-    if (!signal?.aborted) setDanhSach(ds)
-  }
-
   useEffect(() => {
     const controller = new AbortController()
-    async function khoiTao() {
+    async function taiDanhSach() {
+      setDangTai(true)
+      setLoi('')
       try {
-        await taiDanhSach('', controller.signal)
+        const ketQua = await layKhachHangPhanTrang(
+          tuKhoaDaTim, trang, kichThuoc, sapXep, controller.signal,
+        )
+        if (controller.signal.aborted) return
+        const trangCuoi = Math.max(0, Math.ceil(ketQua.tong / kichThuoc) - 1)
+        if (trang > trangCuoi) {
+          setTrang(trangCuoi)
+          return
+        }
+        setDanhSach(ketQua.danhSach)
+        setTong(ketQua.tong)
       } catch (error) {
-        if (!controller.signal.aborted) setLoi(loiTu(error))
+        if (!controller.signal.aborted) {
+          setDanhSach([])
+          setTong(0)
+          setLoi(loiTu(error))
+        }
       } finally {
         if (!controller.signal.aborted) setDangTai(false)
       }
     }
-    void khoiTao()
+    void taiDanhSach()
     return () => controller.abort()
-  }, [])
+  }, [tuKhoaDaTim, trang, kichThuoc, sapXep, lanTai])
 
-  async function lamMoi() {
-    setDangTai(true)
-    setLoi('')
+  function lamMoi() {
     setThongBao('')
-    try {
-      await taiDanhSach()
-    } catch (error) {
-      setLoi(loiTu(error))
-    } finally {
-      setDangTai(false)
-    }
+    setLanTai(n => n + 1)
   }
 
-  async function timKiem(event: FormEvent<HTMLFormElement>) {
+  function timKiem(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    setDangTai(true)
-    setLoi('')
+    setTrang(0)
     setTuKhoaDaTim(tuKhoa.trim())
-    try {
-      await taiDanhSach(tuKhoa.trim())
-    } catch (error) {
-      setLoi(loiTu(error))
-    } finally {
-      setDangTai(false)
-    }
+    setLanTai(n => n + 1)
   }
 
   function moThem() {
@@ -109,6 +115,7 @@ export default function KhachHangPage() {
   }
 
   function moSua(khachHang: KhachHang) {
+    if (!coQuyenSua) return
     setForm({ hoTen: khachHang.hoTen, soDienThoai: khachHang.soDienThoai })
     setCuaSo({ kieu: 'sua', khachHang })
     setLoi('')
@@ -116,7 +123,7 @@ export default function KhachHangPage() {
 
   async function luuKhachHang(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!cuaSo || dangXuLy) return
+    if (!cuaSo || dangXuLy || (cuaSo.kieu === 'sua' && !coQuyenSua)) return
     setDangXuLy(true)
     setLoi('')
     setThongBao('')
@@ -129,7 +136,7 @@ export default function KhachHangPage() {
         setThongBao('Đã cập nhật thông tin khách hàng.')
       }
       setCuaSo(null)
-      await taiDanhSach()
+      setLanTai(n => n + 1)
     } catch (error) {
       setLoi(loiTu(error))
     } finally {
@@ -138,6 +145,7 @@ export default function KhachHangPage() {
   }
 
   async function doiTrangThai(khachHang: KhachHang) {
+    if (!coQuyenSua || dangXuLy) return
     const trangThaiMoi = khachHang.trangThai === 'HOAT_DONG' ? 'BI_KHOA' : 'HOAT_DONG'
     const hanhDong = trangThaiMoi === 'BI_KHOA' ? 'khóa' : 'mở khóa'
     if (!window.confirm(`Bạn muốn ${hanhDong} khách hàng ${khachHang.hoTen}?`)) return
@@ -147,7 +155,7 @@ export default function KhachHangPage() {
     try {
       await capNhatTrangThaiKhachHang(khachHang.id, trangThaiMoi)
       setThongBao(`Đã ${hanhDong} khách hàng ${khachHang.hoTen}.`)
-      await taiDanhSach()
+      setLanTai(n => n + 1)
     } catch (error) {
       setLoi(loiTu(error))
     } finally {
@@ -168,6 +176,23 @@ export default function KhachHangPage() {
     }
   }
 
+  const trangLichSu = usePhanTrang<LichSuDiem>(lichSu?.danhSach ?? [], [{value:'moi',label:'Mới nhất',lay:x=>mocThoiGian(x.thoiGian),giam:true},{value:'cu',label:'Cũ nhất',lay:x=>mocThoiGian(x.thoiGian)},{value:'diem',label:'Điểm thay đổi nhiều nhất',lay:x=>Math.abs(x.soDiemThayDoi),giam:true}],String(lichSu?.khachHang.id??''))
+
+  const phanTrangKhachHang = {
+    tong, trang, kichThuoc, sapXep,
+    options: [
+      { value: 'MOI', label: 'Đăng ký mới nhất' },
+      { value: 'CU', label: 'Đăng ký cũ nhất' },
+      { value: 'TEN', label: 'Họ tên A–Z' },
+      { value: 'TEN_GIAM', label: 'Họ tên Z–A' },
+      { value: 'DIEM', label: 'Điểm cao nhất' },
+    ],
+    onTrang: setTrang,
+    onKichThuoc: (n: number) => { setTrang(0); setKichThuoc(n) },
+    onSapXep: (v: string) => { setTrang(0); setSapXep(v) },
+    busy: dangTai || dangXuLy,
+  }
+
   return (
     <section className="container-fluid p-3 p-lg-4 text-start">
       <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
@@ -185,8 +210,8 @@ export default function KhachHangPage() {
         </div>
       </div>
 
-      {loi && <div className="alert alert-danger py-2" role="alert">{loi}</div>}
-      {thongBao && <div className="alert alert-success py-2" role="status">{thongBao}</div>}
+      {loi && <CanhBaoLoi noiDung={loi} onDong={() => setLoi('')} />}
+      {!loi && thongBao && <CanhBaoLoi loai="thanh-cong" noiDung={thongBao} onDong={() => setThongBao('')} />}
 
       <div className="card border-0 shadow-sm rounded-3 p-3 mb-3">
         <form className="row g-2" onSubmit={timKiem}>
@@ -205,8 +230,9 @@ export default function KhachHangPage() {
       <div className="card border-0 shadow-sm rounded-3 p-3">
         <div className="d-flex justify-content-between align-items-center mb-3">
           <h2 className="h5 fw-semibold mb-0">Danh sách thành viên</h2>
-          <span className="badge text-bg-primary">{danhSach.length} khách hàng</span>
+          <span className="badge text-bg-primary">{tong} khách hàng</span>
         </div>
+        <PhanTrang {...phanTrangKhachHang} />
         {dangTai ? (
           <p className="text-secondary mb-0">Đang tải danh sách khách hàng…</p>
         ) : danhSach.length === 0 ? (
@@ -241,18 +267,21 @@ export default function KhachHangPage() {
                         <button type="button" className="btn btn-sm btn-outline-secondary" title="Lịch sử điểm" onClick={() => void xemLichSu(kh)} disabled={dangTaiLichSu}>
                           <History size={15} />
                         </button>
+                        {coQuyenSua && <>
                         <button type="button" className="btn btn-sm btn-outline-primary" title="Sửa" onClick={() => moSua(kh)} disabled={dangXuLy}>
                           <Pencil size={15} />
                         </button>
                         <button type="button" className="btn btn-sm btn-outline-secondary" title={kh.trangThai === 'HOAT_DONG' ? 'Khóa khách hàng' : 'Mở khóa khách hàng'} onClick={() => void doiTrangThai(kh)} disabled={dangXuLy}>
                           {kh.trangThai === 'HOAT_DONG' ? <Lock size={15} /> : <LockOpen size={15} />}
                         </button>
+                        </>}
                       </div>
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
+            <PhanTrang {...phanTrangKhachHang} chiNut />
           </div>
         )}
       </div>
@@ -298,10 +327,11 @@ export default function KhachHangPage() {
                 <div className="text-center text-secondary py-4">Chưa có lịch sử tích hoặc sử dụng điểm.</div>
               ) : (
                 <div className="table-responsive">
+                  <PhanTrang {...trangLichSu} busy={dangTaiLichSu} />
                   <table className="table table-sm align-middle">
                     <thead className="table-light"><tr><th>Thời gian</th><th>Hóa đơn</th><th>Điểm thay đổi</th><th>Chi tiết</th></tr></thead>
                     <tbody>
-                      {lichSu.danhSach.map((item, index) => (
+                      {trangLichSu.danhSach.map((item, index) => (
                         <tr key={`${item.soHoaDon}-${index}`}>
                           <td>{item.thoiGian}</td>
                           <td>{item.soHoaDon}</td>
@@ -313,6 +343,7 @@ export default function KhachHangPage() {
                       ))}
                     </tbody>
                   </table>
+                  <PhanTrang {...trangLichSu} busy={dangTaiLichSu} chiNut />
                 </div>
               )}
             </div>

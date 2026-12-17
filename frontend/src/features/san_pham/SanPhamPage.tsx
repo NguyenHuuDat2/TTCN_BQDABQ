@@ -1,3 +1,5 @@
+import CanhBaoLoi from '../../components/CanhBaoLoi'
+import PhanTrang, { usePhanTrang } from '../../components/PhanTrang'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Eye, Pencil, Plus, ScanBarcode, Search, X } from 'lucide-react'
 import QuetMaVach from '../../components/QuetMaVach'
@@ -122,6 +124,8 @@ export default function SanPhamPage() {
     setCuaSo(null)
   }
 
+  const phanTrang = usePhanTrang(ketQua, [{value:"ten",label:"Tên A–Z",lay:x=>x.tenSanPham},{value:"ten_giam",label:"Tên Z–A",lay:x=>x.tenSanPham,giam:true},{value:"gia",label:"Giá thấp đến cao",lay:x=>x.giaBan},{value:"gia_giam",label:"Giá cao đến thấp",lay:x=>x.giaBan,giam:true},{value:"ma",label:"Mã sản phẩm",lay:x=>x.maSanPham}], JSON.stringify([tuKhoa,locDanhMuc,locTrangThai]))
+
   return (
     <section
       className="w-100 p-3 p-md-4 text-start"
@@ -196,19 +200,12 @@ export default function SanPhamPage() {
         </div>
       </div>
 
-      {thongBao && (
-        <p className="alert alert-success py-2" role="status">
-          {thongBao}
-        </p>
-      )}
+      {!loi && thongBao && <CanhBaoLoi loai="thanh-cong" noiDung={thongBao} onDong={() => setThongBao('')} />}
 
-      {loi && (
-        <p className="alert alert-danger py-2" role="alert">
-          {loi}
-        </p>
-      )}
+      {loi && <CanhBaoLoi noiDung={loi} onDong={() => setLoi('')} />}
 
       <div className="table-responsive bg-white border rounded-3">
+        <PhanTrang {...phanTrang} busy={dangTai} />
         <table className="table table-hover align-middle mb-0">
           <thead className="table-light text-nowrap">
             <tr>
@@ -228,7 +225,7 @@ export default function SanPhamPage() {
           </thead>
 
           <tbody>
-            {ketQua.map((sp) => (
+            {phanTrang.danhSach.map((sp) => (
               <tr key={sp.id}>
                 <td className="px-3 text-nowrap">{sp.maSanPham}</td>
                 <td className="px-3">{sp.tenSanPham}</td>
@@ -284,6 +281,7 @@ export default function SanPhamPage() {
             )}
           </tbody>
         </table>
+        <PhanTrang {...phanTrang} busy={dangTai} chiNut/>
       </div>
 
       {cuaSo && (
@@ -396,11 +394,7 @@ function CuaSoSanPham({ cuaSo, danhMuc, onDong, onLuu }: PropsCuaSo) {
         </div>
 
         <div className="p-3 p-md-4">
-          {loi && (
-            <p role="alert" className="alert alert-danger py-2">
-              {loi}
-            </p>
-          )}
+          {loi && <CanhBaoLoi noiDung={loi} onDong={() => setLoi('')} />}
 
           <fieldset disabled={chiXem || dangLuu} className="row g-3">
             <label className="col-sm-6">

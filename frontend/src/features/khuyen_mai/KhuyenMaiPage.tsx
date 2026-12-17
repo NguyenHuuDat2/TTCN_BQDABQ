@@ -1,3 +1,5 @@
+import CanhBaoLoi from '../../components/CanhBaoLoi'
+import PhanTrang, { usePhanTrang } from '../../components/PhanTrang'
 import { useEffect, useState, type FormEvent } from 'react'
 import { Megaphone, Pencil, Plus, RefreshCw, Send, Square, X } from 'lucide-react'
 import {
@@ -239,6 +241,8 @@ export default function KhuyenMaiPage() {
     .map((cn) => cn.tenChiNhanh)
     .join(', ')
 
+  const phanTrang = usePhanTrang(danhSach, [{value:"ten",label:"Tên A–Z",lay:x=>x.tenChuongTrinh},{value:"moi",label:"Bắt đầu mới nhất",lay:x=>x.thoiGianBatDau,giam:true},{value:"cu",label:"Bắt đầu cũ nhất",lay:x=>x.thoiGianBatDau},{value:"ketthuc",label:"Sắp kết thúc",lay:x=>x.thoiGianKetThuc}], JSON.stringify([]))
+
   return (
     <section className="container-fluid p-3 p-lg-4 text-start">
       <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
@@ -256,8 +260,8 @@ export default function KhuyenMaiPage() {
         </div>
       </div>
 
-      {loi && <div className="alert alert-danger py-2" role="alert">{loi}</div>}
-      {thongBao && <div className="alert alert-success py-2" role="status">{thongBao}</div>}
+      {loi && <CanhBaoLoi noiDung={loi} onDong={() => setLoi('')} />}
+      {!loi && thongBao && <CanhBaoLoi loai="thanh-cong" noiDung={thongBao} onDong={() => setThongBao('')} />}
 
       <div className="card border-0 shadow-sm rounded-3 p-3">
         <div className="d-flex justify-content-between align-items-center mb-3">
@@ -270,12 +274,13 @@ export default function KhuyenMaiPage() {
           <div className="text-center text-secondary py-5">Chưa có chương trình khuyến mãi.</div>
         ) : (
           <div className="table-responsive">
-            <table className="table table-hover align-middle mb-0">
+            <PhanTrang {...phanTrang} busy={dangTai} />
+        <table className="table table-hover align-middle mb-0">
               <thead className="table-light">
                 <tr><th>Chương trình</th><th>Mức giảm</th><th>Thời gian</th><th>Chi nhánh áp dụng</th><th>Trạng thái</th><th className="text-end">Thao tác</th></tr>
               </thead>
               <tbody>
-                {danhSach.map((km) => {
+                {phanTrang.danhSach.map((km) => {
                   const daBatDau = new Date(km.thoiGianBatDau).getTime() <= Date.now()
                   const coTheSua = km.trangThai === 'BAN_NHAP' || (km.trangThai === 'DA_CONG_BO' && !daBatDau)
                   return (
@@ -307,6 +312,7 @@ export default function KhuyenMaiPage() {
                 })}
               </tbody>
             </table>
+        <PhanTrang {...phanTrang} busy={dangTai} chiNut/>
           </div>
         )}
       </div>

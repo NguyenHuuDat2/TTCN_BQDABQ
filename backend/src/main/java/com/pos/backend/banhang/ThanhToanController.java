@@ -13,6 +13,7 @@ import java.util.regex.Pattern;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -58,7 +59,8 @@ public class ThanhToanController {
             List<DongMua> gioHang,
             Long idKhachHang,
             Integer soDiemSuDung,
-            Long idChuongTrinhKhuyenMai
+            Long idChuongTrinhKhuyenMai,
+            Long idPhienDuKien
     ) {}
 
     public record DongBienLai(
@@ -124,24 +126,54 @@ public class ThanhToanController {
         return new Loi(ex.getMessage());
     }
 
+    // Giữ nguyên tra cứu chính xác cũ; bổ sung chế độ gợi ý cho POS.
     @GetMapping("/khach-hang")
     public List<KhachHang> timKhachHang(
-            @RequestParam("soDienThoai") String soDienThoai
+            @RequestParam(name = "soDienThoai", required = false) String soDienThoai,
+            @RequestParam(name = "tuKhoa", required = false) String tuKhoa,
+            Principal principal
     ) {
+        layThuNgan(principal.getName());
+        if (tuKhoa != null) {
+            String tim = tuKhoa.strip();
+            if (tim.length() < 2 || tim.length() > 100
+                    || (tim.matches("[+0-9]+") && tim.length() < 3)) return List.of();
+            return jdbc.query("""
+                    SELECT id, ho_ten, so_dien_thoai, diem_hien_co
+                    FROM khach_hang
+                    WHERE trang_thai = 'HOAT_DONG'
+                      AND (LOCATE(?, ho_ten) > 0 OR LOCATE(?, so_dien_thoai) = 1)
+                    ORDER BY CASE WHEN so_dien_thoai = ? THEN 0 ELSE 1 END,
+                             ho_ten, id
+                    LIMIT 8
+                    """, (rs, i) -> new KhachHang(
+                    rs.getLong("id"), rs.getString("ho_ten"),
+                    rs.getString("so_dien_thoai"), rs.getInt("diem_hien_co")
+            ), tim, tim, tim);
+        }
         String sdt = soDienThoai == null ? "" : soDienThoai.strip();
         if (sdt.isEmpty() || sdt.length() > 20) return List.of();
-
         return jdbc.query("""
                 SELECT id, ho_ten, so_dien_thoai, diem_hien_co
                 FROM khach_hang
-                WHERE so_dien_thoai = ?
-                  AND trang_thai = 'HOAT_DONG'
+                WHERE so_dien_thoai = ? AND trang_thai = 'HOAT_DONG'
                 """, (rs, i) -> new KhachHang(
-                rs.getLong("id"),
-                rs.getString("ho_ten"),
-                rs.getString("so_dien_thoai"),
-                rs.getInt("diem_hien_co")
+                rs.getLong("id"), rs.getString("ho_ten"),
+                rs.getString("so_dien_thoai"), rs.getInt("diem_hien_co")
         ), sdt);
+    }
+
+    public record TonKhaDung(long idSanPham, int soLuongKhaDung) {}
+
+    @GetMapping("/ton-kha-dung")
+    public TonKhaDung layTonKhaDung(Principal principal, @RequestParam("idSanPham") long idSanPham) {
+        ThuNgan tn = layThuNgan(principal.getName());
+        return jdbc.query("""
+                SELECT sp.id, COALESCE(k.so_luong_hien_co-k.so_luong_da_giu,0) AS kha_dung
+                FROM san_pham sp LEFT JOIN ton_kho k ON k.id_san_pham=sp.id AND k.id_chi_nhanh=?
+                WHERE sp.id=? AND sp.trang_thai='DANG_DUNG'
+                """,(rs,i)->new TonKhaDung(rs.getLong("id"),rs.getInt("kha_dung")),tn.idChiNhanh(),idSanPham)
+                .stream().findFirst().orElseThrow(()->new LoiBanHang("Sản phẩm không tồn tại hoặc đã ngừng kinh doanh."));
     }
 
     @GetMapping("/khuyen-mai")
@@ -173,7 +205,7 @@ public class ThanhToanController {
     }
 
     @PostMapping("/tien-mat")
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public BienLai thanhToanTienMat(
             @RequestBody YeuCau yeuCau,
             Principal principal
@@ -182,7 +214,7 @@ public class ThanhToanController {
     }
 
     @PostMapping("/qr")
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public BienLai thanhToanQr(
             @RequestBody YeuCau yeuCau,
             Principal principal
@@ -221,9 +253,10 @@ public class ThanhToanController {
         List<Long> phien = jdbc.query("""
                 SELECT p.id
                 FROM phien_thu_ngan p
-                JOIN phan_cong_ca pc ON pc.id = p.id_phan_cong_ca
-                JOIN ca_lam_viec ca ON ca.id = pc.id_ca_lam_viec
-                WHERE pc.id_tai_khoan = ?
+                JOIN cham_cong_ca cc ON cc.id_phien_thu_ngan=p.id
+                JOIN phan_cong_ca pc ON pc.id=cc.id_phan_cong_ca
+                JOIN ca_lam_viec ca ON ca.id=p.id_ca_lam_viec
+                WHERE pc.id_tai_khoan = ? AND cc.thoi_gian_ra IS NULL
                   AND ca.id_chi_nhanh = ?
                   AND p.thoi_gian_dong IS NULL
                   AND p.trang_thai = 'DANG_MO'
@@ -232,7 +265,7 @@ public class ThanhToanController {
                 thuNgan.id(), thuNgan.idChiNhanh());
 
         if (phien.isEmpty()) {
-            throw new LoiBanHang("Bạn cần mở phiên thu ngân trước khi thanh toán.");
+            throw new LoiBanHang("Bạn cần mở phiên (thu ngân chính) hoặc quét QR vào ca (nhân viên hỗ trợ) trước khi thanh toán.");
         }
         if (phien.size() > 1) {
             throw new LoiBanHang("Có nhiều phiên thu ngân đang mở. Vui lòng kiểm tra ca.");
@@ -262,7 +295,7 @@ public class ThanhToanController {
 
     private HangTrongKho layHangTrongKho(long idChiNhanh, DongMua dong) {
         List<HangTrongKho> ds = jdbc.query("""
-                SELECT k.id, sp.ten_san_pham, sp.gia_ban, k.so_luong_hien_co
+                SELECT k.id, sp.ten_san_pham, sp.gia_ban, (k.so_luong_hien_co-k.so_luong_da_giu) AS so_luong_hien_co
                 FROM ton_kho k
                 JOIN san_pham sp ON sp.id = k.id_san_pham
                 WHERE k.id_chi_nhanh = ?
@@ -277,10 +310,29 @@ public class ThanhToanController {
         ), idChiNhanh, dong.idSanPham());
 
         if (ds.size() != 1) {
-            throw new LoiBanHang(
-                    "Kiểm tra sản phẩm và tồn kho tại chi nhánh, ID "
-                            + dong.idSanPham() + "."
-            );
+            // Neu chua co dong ton kho, van truy van danh muc de biet ten mat hang.
+            record ThongTinSanPham(String ten, String ma, String trangThai) {}
+            var sanPham = jdbc.query("""
+                    SELECT ten_san_pham, ma_san_pham, trang_thai
+                    FROM san_pham WHERE id = ?
+                    """, (rs, i) -> new ThongTinSanPham(
+                    rs.getString("ten_san_pham"), rs.getString("ma_san_pham"),
+                    rs.getString("trang_thai")
+            ), dong.idSanPham());
+            if (sanPham.isEmpty()) {
+                throw new LoiBanHang("Sản phẩm ID " + dong.idSanPham()
+                        + " không còn tồn tại. Vui lòng cập nhật giỏ hàng.");
+            }
+            var sp = sanPham.get(0);
+            String ten = sp.ten() + " (" + sp.ma() + ")";
+            if (!"DANG_DUNG".equals(sp.trangThai())) {
+                throw new LoiBanHang(ten + " đã ngừng kinh doanh.");
+            }
+            if (ds.size() > 1) {
+                throw new LoiBanHang(ten + " có dữ liệu tồn kho bị trùng. Liên hệ quản lý.");
+            }
+            throw new LoiBanHang(ten + " chưa có hàng tại chi nhánh này. Cần "
+                    + dong.soLuong() + ", tồn kho 0. Vui lòng bỏ sản phẩm khỏi giỏ hoặc báo quản lý.");
         }
 
         HangTrongKho hang = ds.get(0);
@@ -294,7 +346,9 @@ public class ThanhToanController {
 
         if (hang.ton() < dong.soLuong()) {
             throw new LoiBanHang(
-                    hang.tenSanPham() + " chỉ còn " + hang.ton() + " trong kho."
+                    hang.tenSanPham() + " không đủ hàng tại chi nhánh. Cần "
+                            + dong.soLuong() + ", tồn khả dụng " + hang.ton()
+                            + ". Vui lòng giảm số lượng hoặc bỏ sản phẩm khỏi giỏ."
             );
         }
 
@@ -441,7 +495,7 @@ public class ThanhToanController {
                 JOIN phan_cong_ca pc ON pc.id = p.id_phan_cong_ca
                 JOIN ca_lam_viec ca ON ca.id = pc.id_ca_lam_viec
                 JOIN chi_nhanh cn ON cn.id = ca.id_chi_nhanh
-                JOIN tai_khoan tk ON tk.id = pc.id_tai_khoan
+                JOIN tai_khoan tk ON tk.id = h.id_thu_ngan
                 LEFT JOIN khach_hang kh ON kh.id = h.id_khach_hang
                 LEFT JOIN chuong_trinh_khuyen_mai km ON km.id = h.id_chuong_trinh_khuyen_mai
                 LEFT JOIN lich_su_tich_diem ls ON ls.id_hoa_don = h.id
@@ -498,6 +552,12 @@ public class ThanhToanController {
         }
 
         ThuNgan thuNgan = layThuNgan(principal.getName());
+        // Đồng bộ với mở/đóng phiên và chấm công: khóa chi nhánh trước phiên.
+        if(jdbc.query("SELECT id FROM chi_nhanh WHERE id=? AND trang_thai='HOAT_DONG' FOR UPDATE",
+                (rs,i)->rs.getLong(1),thuNgan.idChiNhanh()).isEmpty())
+            throw new LoiBanHang("Chi nhánh không hoạt động.");
+        ThuNgan daKhoa=layThuNgan(principal.getName());
+        if(!daKhoa.equals(thuNgan)) throw new LoiBanHang("Tài khoản hoặc chi nhánh đã thay đổi.");
         String ma = yc.maYeuCau().toString();
 
         List<Long> hoaDonCu = jdbc.query("""
@@ -505,7 +565,7 @@ public class ThanhToanController {
                 FROM hoa_don h
                 JOIN thanh_toan t ON t.id_hoa_don = h.id
                 WHERE h.ma_yeu_cau = ?
-                  AND t.id_nguoi_xac_nhan = ?
+                  AND h.id_thu_ngan = ?
                 """, (rs, i) -> rs.getLong("id"), ma, thuNgan.id());
 
         if (!hoaDonCu.isEmpty()) {
@@ -517,6 +577,9 @@ public class ThanhToanController {
         }
 
         long idPhien = layPhienDangMo(thuNgan);
+        if (yc.idPhienDuKien() != null && yc.idPhienDuKien() != idPhien) {
+            throw new LoiBanHang("Phiên thu ngân đã thay đổi. Vui lòng mở lại trang bán hàng và kiểm tra giỏ.");
+        }
         KhachHangKhoa khachHang = layKhachHangKhoa(yc.idKhachHang());
 
         BigDecimal tongTienHang = BigDecimal.ZERO;
@@ -600,12 +663,12 @@ public class ThanhToanController {
         String soHoaDon = "HD-" + ma;
         jdbc.update("""
                 INSERT INTO hoa_don
-                    (so_hoa_don, id_phien_thu_ngan, id_khach_hang,
+                    (so_hoa_don, id_phien_thu_ngan, id_thu_ngan, id_khach_hang,
                      id_chuong_trinh_khuyen_mai, tong_tien_hang, tong_giam_gia,
                      tien_phai_thanh_toan, trang_thai, ma_yeu_cau,
                      thoi_gian_tao, thoi_gian_hoan_tat)
-                VALUES (?, ?, ?, ?, ?, ?, ?, 'DA_THANH_TOAN', ?, NOW(), NOW())
-                """, soHoaDon, idPhien, yc.idKhachHang(), idKhuyenMaiTotNhat,
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'DA_THANH_TOAN', ?, NOW(), NOW())
+                """, soHoaDon, idPhien, thuNgan.id(), yc.idKhachHang(), idKhuyenMaiTotNhat,
                 tongTienHang, tongGiamGia, tienPhaiThanhToan, ma);
 
         Long idHoaDon = jdbc.queryForObject(
@@ -629,7 +692,7 @@ public class ThanhToanController {
                     SET so_luong_hien_co = so_luong_hien_co - ?,
                         thoi_gian_cap_nhat = NOW()
                     WHERE id = ?
-                      AND so_luong_hien_co >= ?
+                      AND so_luong_hien_co - so_luong_da_giu >= ?
                     """, dong.soLuong(), item.hang().idKho(), dong.soLuong());
 
             if (soDongCapNhat != 1) {
@@ -680,3 +743,6 @@ public class ThanhToanController {
         return docBienLai(idHoaDon);
     }
 }
+
+
+

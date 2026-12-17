@@ -1,479 +1,282 @@
-
 package com.pos.backend.cathu;
 
 import java.security.Principal;
 import java.sql.Date;
 import java.sql.Timestamp;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.format.DateTimeParseException;
+import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
+import java.util.Set;
+import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/api/quan-ly-ca")
 public class QuanLyCaController {
-
     private final JdbcTemplate jdbc;
 
-    private static final List<CaMacDinh> CAC_CA = List.of(
-            new CaMacDinh("SANG", "06:00", "14:00"),
-            new CaMacDinh("CHIEU", "14:00", "18:00"),
-            new CaMacDinh("TOI", "18:00", "22:00")
-    );
+    public QuanLyCaController(JdbcTemplate jdbc) { this.jdbc = jdbc; }
 
-    private static final String SQL_LICH = """
-            SELECT DATE_FORMAT(?, '%Y-%m-%d') AS ngay_lam_viec,
-                   lich.loai_ca,
-                   COALESCE(
-                       DATE_FORMAT(ca.gio_bat_dau, '%H:%i'),
-                       lich.gio_bat_dau
-                   ) AS gio_bat_dau,
-                   COALESCE(
-                       DATE_FORMAT(ca.gio_ket_thuc, '%H:%i'),
-                       lich.gio_ket_thuc
-                   ) AS gio_ket_thuc,
-                   COALESCE(ca.trang_thai, 'CHUA_TAO') AS trang_thai,
-                   ca.id AS id_ca,
-                   pc.id AS id_phan_cong,
-                   tk.id AS id_tai_khoan,
-                   tk.ho_ten AS ten_thu_ngan,
-                   tk.ten_dang_nhap,
-                   EXISTS (
-                       SELECT 1
-                       FROM phien_thu_ngan p
-                       WHERE p.id_phan_cong_ca = pc.id
-                   ) AS co_phien
-            FROM (
-                SELECT 'SANG' AS loai_ca,
-                       '06:00' AS gio_bat_dau,
-                       '14:00' AS gio_ket_thuc,
-                       1 AS thu_tu
-                UNION ALL
-                SELECT 'CHIEU', '14:00', '18:00', 2
-                UNION ALL
-                SELECT 'TOI', '18:00', '22:00', 3
-            ) lich
-            LEFT JOIN ca_lam_viec ca
-                ON ca.id_chi_nhanh = ?
-                AND ca.ngay_lam_viec = ?
-                AND ca.loai_ca = lich.loai_ca
-            LEFT JOIN phan_cong_ca pc
-                ON pc.id_ca_lam_viec = ca.id
-                AND pc.nhiem_vu = 'THU_NGAN'
-            LEFT JOIN tai_khoan tk ON tk.id = pc.id_tai_khoan
-            ORDER BY lich.thu_tu
-            """;
-
-    public QuanLyCaController(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
-    }
-
-    private record CaMacDinh(
-            String loaiCa,
-            String gioBatDau,
-            String gioKetThuc
-    ) {}
-
-    private record CaCoBan(
-            long id,
-            String trangThai
-    ) {}
-
-    private record PhanCongHienTai(
-            long id,
-            long idTaiKhoan
-    ) {}
-
-    private record TaiKhoanQuanLy(
-            long id,
-            Long idChiNhanh,
-            String maVaiTro,
-            String trangThaiChiNhanh
-    ) {}
-
-    public record NhanVienResponse(
-            long id,
-            String hoTen,
-            String tenDangNhap
-    ) {}
-
-    public record CaLamViecResponse(
-            String ngayLamViec,
-            String loaiCa,
-            String gioBatDau,
-            String gioKetThuc,
-            String trangThai,
-            Long idCaLamViec,
-            Long idPhanCongCa,
-            Long idTaiKhoanThuNgan,
-            String tenThuNgan,
-            String tenDangNhapThuNgan,
-            boolean coPhien
-    ) {}
-
-    public record PhanCongRequest(
-            String ngayLamViec,
-            String loaiCa,
-            Long idTaiKhoanThuNgan
-    ) {}
+    private record QuanLy(long id, long idChiNhanh) {}
+    private record Ca(long id, LocalDate ngay, String loai, String ten, LocalDateTime batDau,
+                      LocalDateTime ketThuc, String trangThai) {}
+    private record PhanCong(long id, long idNhanVien, boolean coPhien, boolean chinh) {}
+    public record NhanVienResponse(long id, String hoTen, String tenDangNhap, String maQr) {}
+    public record PhanCongResponse(long idPhanCongCa, long idTaiKhoanThuNgan,
+            String tenThuNgan, String tenDangNhapThuNgan, boolean coPhien,
+            boolean dangMo, boolean laThuNganChinh, String trangThaiChamCong, String thoiGianVao, String thoiGianRa, String maQr) {}
+    public record CaLamViecResponse(long idCaLamViec, String ngayLamViec,
+            String loaiCa, String tenCa, String gioBatDau, String gioKetThuc,
+            boolean quaDem, String trangThai, boolean coTheSuaLich,
+            boolean coThePhanCong, String trangThaiPhien, List<PhanCongResponse> nhanVien) {}
+    public record PhanCongRequest(Long idCaLamViec, String ngayLamViec,
+            String tenCa, String gioBatDau, String gioKetThuc,
+            List<Long> idTaiKhoanThuNgans, Long idThuNganChinh, Boolean moNgay, Integer thoiLuongPhut) {}
 
     @GetMapping("/nhan-vien")
-    public List<NhanVienResponse> layDanhSachNhanVien(
-            Principal principal
-    ) {
-        TaiKhoanQuanLy tk = layQuanLy(principal.getName());
-
+    public List<NhanVienResponse> layDanhSachNhanVien(Principal principal) {
+        QuanLy q = layQuanLy(principal);
         return jdbc.query("""
-                SELECT tk.id,
-                       tk.ho_ten,
-                       tk.ten_dang_nhap
-                FROM tai_khoan tk
-                JOIN vai_tro vt ON vt.id = tk.id_vai_tro
-                WHERE tk.id_chi_nhanh = ?
-                  AND vt.ma_vai_tro = 'CASHIER'
-                  AND vt.trang_thai = 'DANG_DUNG'
-                  AND tk.trang_thai = 'HOAT_DONG'
+                SELECT tk.id, tk.ho_ten, tk.ten_dang_nhap, tk.ma_qr_nhan_vien
+                FROM tai_khoan tk JOIN vai_tro vt ON vt.id=tk.id_vai_tro
+                WHERE tk.id_chi_nhanh=? AND tk.trang_thai='HOAT_DONG'
+                  AND vt.ma_vai_tro='CASHIER' AND vt.trang_thai='DANG_DUNG'
                 ORDER BY tk.ho_ten, tk.id
-                """, (rs, i) -> new NhanVienResponse(
-                rs.getLong("id"),
-                rs.getString("ho_ten"),
-                rs.getString("ten_dang_nhap")
-        ), tk.idChiNhanh());
+                """, (rs,i)->new NhanVienResponse(rs.getLong(1),rs.getString(2),rs.getString(3),rs.getString(4)), q.idChiNhanh());
     }
 
     @GetMapping
-    public List<CaLamViecResponse> layDanhSachCa(
-            @RequestParam(required = false) String ngay,
-            Principal principal
-    ) {
-        TaiKhoanQuanLy tk = layQuanLy(principal.getName());
-
-        LocalDate ngayTim = ngay == null || ngay.isBlank()
-                ? ngayHienTai()
-                : docNgay(ngay);
-
-        Date ngaySql = Date.valueOf(ngayTim);
-
-        return jdbc.query(
-                SQL_LICH,
-                (rs, i) -> new CaLamViecResponse(
-                        rs.getString("ngay_lam_viec"),
-                        rs.getString("loai_ca"),
-                        rs.getString("gio_bat_dau"),
-                        rs.getString("gio_ket_thuc"),
-                        rs.getString("trang_thai"),
-                        rs.getObject("id_ca", Long.class),
-                        rs.getObject("id_phan_cong", Long.class),
-                        rs.getObject("id_tai_khoan", Long.class),
-                        rs.getString("ten_thu_ngan"),
-                        rs.getString("ten_dang_nhap"),
-                        rs.getBoolean("co_phien")
-                ),
-                ngaySql,
-                tk.idChiNhanh(),
-                ngaySql
-        );
+    public List<CaLamViecResponse> layDanhSachCa(@RequestParam(required=false) String ngay,
+                                               Principal principal) {
+        QuanLy q=layQuanLy(principal);
+        LocalDate d=(ngay==null || ngay.isBlank()) ? bayGio().toLocalDate() : docNgay(ngay);
+        LocalDateTime now=bayGio();
+        List<Ca> ds=jdbc.query("""
+                SELECT id, ngay_lam_viec, loai_ca, COALESCE(ten_ca,loai_ca) AS ten,
+                    gio_bat_dau, gio_ket_thuc, trang_thai
+                FROM ca_lam_viec WHERE id_chi_nhanh=? AND ngay_lam_viec=?
+                ORDER BY gio_bat_dau,id
+                """, (rs,i)->docCa(rs),q.idChiNhanh(),Date.valueOf(d));
+        return ds.stream().map(c->docResponse(c,now)).toList();
     }
 
+    private Ca docCa(java.sql.ResultSet rs) throws java.sql.SQLException {
+        return new Ca(rs.getLong("id"),rs.getDate("ngay_lam_viec").toLocalDate(),
+                rs.getString("loai_ca"),rs.getString("ten"),rs.getTimestamp("gio_bat_dau").toLocalDateTime(),
+                rs.getTimestamp("gio_ket_thuc").toLocalDateTime(),rs.getString("trang_thai"));
+    }
+
+    private CaLamViecResponse docResponse(Ca ca, LocalDateTime now) {
+        List<PhanCongResponse> ds=jdbc.query("""
+                SELECT pc.id, tk.id AS id_nv, tk.ho_ten, tk.ten_dang_nhap,
+                    pc.la_thu_ngan_chinh, tk.ma_qr_nhan_vien,
+                    cc.id AS id_cc, cc.thoi_gian_ra IS NULL AND cc.id IS NOT NULL AS dang_mo,
+                    DATE_FORMAT(cc.thoi_gian_vao,'%d/%m/%Y %H:%i:%s') AS tg_vao,
+                    DATE_FORMAT(cc.thoi_gian_ra,'%d/%m/%Y %H:%i:%s') AS tg_ra
+                FROM phan_cong_ca pc JOIN tai_khoan tk ON tk.id=pc.id_tai_khoan
+                LEFT JOIN cham_cong_ca cc ON cc.id_phan_cong_ca=pc.id
+                WHERE pc.id_ca_lam_viec=? AND pc.nhiem_vu='THU_NGAN'
+                ORDER BY pc.la_thu_ngan_chinh DESC,tk.ho_ten,pc.id
+                """,(rs,i)->new PhanCongResponse(rs.getLong("id"),rs.getLong("id_nv"),
+                    rs.getString("ho_ten"),rs.getString("ten_dang_nhap"),
+                    rs.getObject("id_cc")!=null,rs.getBoolean("dang_mo"),rs.getBoolean("la_thu_ngan_chinh"),
+                    rs.getObject("id_cc")==null?"CHUA_VAO":rs.getBoolean("dang_mo")?"DANG_LAM":"DA_RA",
+                    rs.getString("tg_vao"),rs.getString("tg_ra"),rs.getString("ma_qr_nhan_vien")),ca.id());
+        String phien=jdbc.query("SELECT trang_thai FROM phien_thu_ngan WHERE id_ca_lam_viec=?",
+                (rs,i)->rs.getString(1),ca.id()).stream().findFirst().orElse("CHUA_MO");
+        boolean coPhien=!"CHUA_MO".equals(phien);
+        boolean daDong=coPhien && !"DANG_MO".equals(phien);
+        boolean hetGio=!now.isBefore(ca.ketThuc()) || "KET_THUC".equals(ca.trangThai()) || daDong;
+        String tt=daDong?"KET_THUC":"DANG_MO".equals(phien)?"DANG_DIEN_RA":hetGio?"KET_THUC":now.isBefore(ca.batDau())?"DU_KIEN":"DANG_DIEN_RA";
+        return new CaLamViecResponse(ca.id(),ca.ngay().toString(),ca.loai(),ca.ten(),
+                ca.batDau().toLocalTime().toString(),ca.ketThuc().toLocalTime().toString(),
+                !ca.batDau().toLocalDate().equals(ca.ketThuc().toLocalDate()),tt,
+                !hetGio && !coPhien && now.isBefore(ca.batDau()),!hetGio,phien,ds);
+    }
+
+    private int soPhienCa(long idCa) {
+        Integer n=jdbc.queryForObject("""
+                SELECT COUNT(*) FROM phien_thu_ngan WHERE id_ca_lam_viec=?
+                """,Integer.class,idCa);
+        return n==null?0:n;
+    }
+
+    // Dùng chung endpoint cũ, nhưng request nhận danh sách nhân viên thay vì một nhân viên.
     @PostMapping("/phan-cong")
-    @Transactional
-    public CaLamViecResponse phanCongNhanVien(
-            @RequestBody PhanCongRequest request,
-            Principal principal
-    ) {
-        if (request == null
-                || request.idTaiKhoanThuNgan() == null
-                || request.idTaiKhoanThuNgan() <= 0) {
-            throw loiNhap("Vui lòng chọn nhân viên thu ngân.");
-        }
-
-        TaiKhoanQuanLy tk = layQuanLy(principal.getName());
-
-        LocalDate ngay = docNgay(request.ngayLamViec());
-
-        if (ngay.isBefore(ngayHienTai())) {
-            throw loiNhap("Không thể phân công vào ngày đã qua.");
-        }
-
-        String loaiCa = request.loaiCa() == null
-                ? ""
-                : request.loaiCa().strip().toUpperCase(Locale.ROOT);
-
-        CaMacDinh mauCa = CAC_CA.stream()
-                .filter(c -> c.loaiCa().equals(loaiCa))
-                .findFirst()
-                .orElseThrow(() -> loiNhap("Loại ca không hợp lệ."));
-
-        List<Long> chiNhanh = jdbc.query("""
-                SELECT id
-                FROM chi_nhanh
-                WHERE id = ?
-                  AND trang_thai = 'HOAT_DONG'
-                FOR UPDATE
-                """, (rs, i) -> rs.getLong("id"), tk.idChiNhanh());
-
-        if (chiNhanh.isEmpty()) {
-            throw loiCam("Chi nhánh không còn hoạt động.");
-        }
-
-        List<Long> nhanVien = jdbc.query("""
-                SELECT tk.id
-                FROM tai_khoan tk
-                JOIN vai_tro vt ON vt.id = tk.id_vai_tro
-                WHERE tk.id = ?
-                  AND tk.id_chi_nhanh = ?
-                  AND tk.trang_thai = 'HOAT_DONG'
-                  AND vt.ma_vai_tro = 'CASHIER'
-                  AND vt.trang_thai = 'DANG_DUNG'
-                FOR UPDATE
-                """, (rs, i) -> rs.getLong("id"),
-                request.idTaiKhoanThuNgan(),
-                tk.idChiNhanh());
-
-        if (nhanVien.isEmpty()) {
-            throw loiNhap(
-                    "Thu ngân không hoạt động hoặc không thuộc chi nhánh này."
-            );
-        }
-
-        List<CaCoBan> dsCa = jdbc.query("""
-                SELECT id, trang_thai
-                FROM ca_lam_viec
-                WHERE id_chi_nhanh = ?
-                  AND ngay_lam_viec = ?
-                  AND loai_ca = ?
-                FOR UPDATE
-                """, (rs, i) -> new CaCoBan(
-                rs.getLong("id"),
-                rs.getString("trang_thai")
-        ), tk.idChiNhanh(), Date.valueOf(ngay), loaiCa);
-
-        Long idCa;
-
-        if (dsCa.isEmpty()) {
-            Timestamp batDau = Timestamp.valueOf(
-                    ngay.atTime(LocalTime.parse(mauCa.gioBatDau()))
-            );
-
-            Timestamp ketThuc = Timestamp.valueOf(
-                    ngay.atTime(LocalTime.parse(mauCa.gioKetThuc()))
-            );
-
-            jdbc.update("""
-                    INSERT INTO ca_lam_viec
-                        (id_chi_nhanh, ngay_lam_viec, loai_ca,
-                         gio_bat_dau, gio_ket_thuc, trang_thai)
-                    VALUES (?, ?, ?, ?, ?, 'DU_KIEN')
-                    """,
-                    tk.idChiNhanh(),
-                    Date.valueOf(ngay),
-                    loaiCa,
-                    batDau,
-                    ketThuc
-            );
-
-            idCa = jdbc.queryForObject(
-                    "SELECT LAST_INSERT_ID()",
-                    Long.class
-            );
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public CaLamViecResponse luu(@RequestBody PhanCongRequest r,Principal principal) {
+        if(r==null || r.idTaiKhoanThuNgans()==null || r.idTaiKhoanThuNgans().size()>100)
+            throw loi(HttpStatus.BAD_REQUEST,"Danh sách phân công không hợp lệ.");
+        QuanLy q=layQuanLy(principal);
+        khoaChiNhanh(q.idChiNhanh());
+        LocalDateTime now=bayGio();
+        boolean moNgay=Boolean.TRUE.equals(r.moNgay());
+        if(moNgay && r.idCaLamViec()!=null)
+            throw loi(HttpStatus.BAD_REQUEST,"Ca tự do mở ngay phải là ca mới, không mở lại ca cũ.");
+        String ten=r.tenCa()==null?"":r.tenCa().strip();
+        if(ten.isEmpty() || ten.length()>100) throw loi(HttpStatus.BAD_REQUEST,"Tên ca phải từ 1 đến 100 ký tự.");
+        LocalDate ngay;
+        LocalDateTime start,end;
+        if(moNgay) {
+            Integer phut=r.thoiLuongPhut();
+            if(phut==null || phut<15 || phut>720)
+                throw loi(HttpStatus.BAD_REQUEST,"Thời lượng ca tự do phải từ 15 phút đến 12 giờ.");
+            // Cùng nguồn thời gian với API mở phiên/QR; bỏ qua ngày giờ do trình duyệt gửi.
+            start=now.withSecond(0).withNano(0);
+            ngay=start.toLocalDate();
+            end=start.plusMinutes(phut);
         } else {
-            CaCoBan ca = dsCa.get(0);
-
-            idCa = ca.id();
-
-            if ("KET_THUC".equals(ca.trangThai())) {
-                throw loiTrung("Ca này đã kết thúc.");
+            ngay=docNgay(r.ngayLamViec());
+            LocalTime bd=docGio(r.gioBatDau()), kt=docGio(r.gioKetThuc());
+            if(bd.equals(kt)) throw loi(HttpStatus.BAD_REQUEST,"Giờ bắt đầu và kết thúc phải khác nhau.");
+            start=ngay.atTime(bd);
+            end=ngay.atTime(kt);
+            if(kt.isBefore(bd)) end=end.plusDays(1);
+        }
+        if(!end.isAfter(now)) throw loi(HttpStatus.CONFLICT,"Không thể phân công vào ca đã kết thúc.");
+        if(r.idCaLamViec()==null && ngay.isBefore(now.toLocalDate()))
+            throw loi(HttpStatus.BAD_REQUEST,"Không tạo ca mới cho ngày đã qua.");
+        Set<Long> moi=new HashSet<>(r.idTaiKhoanThuNgans());
+        if(moi.contains(null) || moi.stream().anyMatch(id->id<=0))
+            throw loi(HttpStatus.BAD_REQUEST,"Nhân viên không hợp lệ.");
+        if(moi.size()!=r.idTaiKhoanThuNgans().size()) throw loi(HttpStatus.BAD_REQUEST,"Nhân viên bị trùng.");
+        if(r.idThuNganChinh()==null || !moi.contains(r.idThuNganChinh()))
+            throw loi(HttpStatus.BAD_REQUEST,"Phải chọn đúng một thu ngân chính trong danh sách.");
+        long idCa;
+        Ca ca=null;
+        if(r.idCaLamViec()!=null) {
+            ca=timCa(r.idCaLamViec(),q.idChiNhanh());
+            if("KET_THUC".equals(ca.trangThai()) || !ca.ketThuc().isAfter(now))
+                throw loi(HttpStatus.CONFLICT,"Ca đã kết thúc.");
+            boolean doiLich=!ca.ngay().equals(ngay)||!ca.ten().equals(ten)
+                    || !ca.batDau().equals(start)||!ca.ketThuc().equals(end);
+            if(doiLich && (!now.isBefore(ca.batDau()) || soPhienCa(ca.id())>0))
+                throw loi(HttpStatus.CONFLICT,"Ca đã bắt đầu hoặc phát sinh phiên; không thay đổi khung giờ.");
+            idCa=ca.id();
+        } else {
+            idCa=0;
+        }
+        List<PhanCong> cu=idCa==0?List.of():jdbc.query("""
+                SELECT pc.id, pc.id_tai_khoan,
+                    EXISTS(SELECT 1 FROM cham_cong_ca cc WHERE cc.id_phan_cong_ca=pc.id) AS co_phien,pc.la_thu_ngan_chinh
+                FROM phan_cong_ca pc WHERE pc.id_ca_lam_viec=? AND pc.nhiem_vu='THU_NGAN'
+                """,(rs,i)->new PhanCong(rs.getLong(1),rs.getLong(2),rs.getBoolean(3),rs.getBoolean(4)),idCa);
+        boolean daMo=idCa!=0 && soPhienCa(idCa)>0;
+        if(daMo && cu.stream().noneMatch(pc->pc.chinh() && pc.idNhanVien()==r.idThuNganChinh()))
+            throw loi(HttpStatus.CONFLICT,"Không đổi thu ngân chính sau khi mở phiên.");
+        Set<Long> daCo=new HashSet<>();
+        for(PhanCong pc:cu) {
+            daCo.add(pc.idNhanVien());
+            if(pc.coPhien() && !moi.contains(pc.idNhanVien()))
+                throw loi(HttpStatus.CONFLICT,"Không thể bỏ nhân viên đã chấm công.");
+        }
+        // Ca thuộc chi nhánh đang được khóa nên các cập nhật cùng chi nhánh/mở phiên được tuần tự.
+        for(Long id:moi.stream().sorted().toList()) {
+            if(!daCo.contains(id) && !nhanVienHopLe(id,q.idChiNhanh()))
+                throw loi(HttpStatus.BAD_REQUEST,"Có thu ngân không hoạt động hoặc không thuộc chi nhánh.");
+            if(moNgay) {
+                Integer dangCa=jdbc.queryForObject("""
+                        SELECT COUNT(*) FROM cham_cong_ca cc
+                        JOIN phan_cong_ca pc ON pc.id=cc.id_phan_cong_ca
+                        JOIN phien_thu_ngan p ON p.id=cc.id_phien_thu_ngan
+                        WHERE pc.id_tai_khoan=? AND cc.thoi_gian_ra IS NULL
+                          AND p.trang_thai='DANG_MO' AND p.thoi_gian_dong IS NULL
+                        """,Integer.class,id);
+                if(dangCa!=null && dangCa>0)
+                    throw loi(HttpStatus.CONFLICT,"Nhân viên #"+id+" đang trong một phiên khác; phải ra ca hoặc đóng phiên trước.");
             }
+            Integer n=jdbc.queryForObject("""
+                    SELECT COUNT(*) FROM phan_cong_ca pc JOIN ca_lam_viec c ON c.id=pc.id_ca_lam_viec
+                    WHERE pc.id_tai_khoan=? AND pc.nhiem_vu='THU_NGAN' AND c.id<>?
+                      AND c.trang_thai<>'KET_THUC' AND c.gio_bat_dau<? AND c.gio_ket_thuc>?
+                    """,Integer.class,id,idCa,Timestamp.valueOf(end),Timestamp.valueOf(start));
+            if(n!=null && n>0) throw loi(HttpStatus.CONFLICT,"Nhân viên #"+id+" đã có lịch bị trùng giờ.");
         }
-
-        if (idCa == null) {
-            throw new ResponseStatusException(
-                    HttpStatus.INTERNAL_SERVER_ERROR,
-                    "Không tạo được ca làm việc."
-            );
-        }
-
-        List<PhanCongHienTai> dsPhanCong = jdbc.query("""
-                SELECT id, id_tai_khoan
-                FROM phan_cong_ca
-                WHERE id_ca_lam_viec = ?
-                  AND nhiem_vu = 'THU_NGAN'
-                FOR UPDATE
-                """, (rs, i) -> new PhanCongHienTai(
-                rs.getLong("id"),
-                rs.getLong("id_tai_khoan")
-        ), idCa);
-
-        if (dsPhanCong.size() > 1) {
-            throw loiTrung(
-                    "Ca này có nhiều phân công thu ngân. Vui lòng kiểm tra dữ liệu."
-            );
-        }
-
-        Long idPhanCong = null;
-        boolean cungNhanVien = false;
-
-        if (!dsPhanCong.isEmpty()) {
-            PhanCongHienTai pc = dsPhanCong.get(0);
-
-            idPhanCong = pc.id();
-            cungNhanVien = pc.idTaiKhoan()
-                    == request.idTaiKhoanThuNgan();
-
-            Integer soPhien = jdbc.queryForObject("""
-                    SELECT COUNT(*)
-                    FROM phien_thu_ngan
-                    WHERE id_phan_cong_ca = ?
-                    """, Integer.class, idPhanCong);
-
-            if (soPhien != null && soPhien > 0 && !cungNhanVien) {
-                throw loiTrung(
-                        "Ca này đã có nhân viên mở phiên thu ngân. Không thể thay đổi phân công."
-                );
-            }
-        }
-
-        Timestamp batDau = Timestamp.valueOf(
-                ngay.atTime(LocalTime.parse(mauCa.gioBatDau()))
-        );
-
-        Timestamp ketThuc = Timestamp.valueOf(
-                ngay.atTime(LocalTime.parse(mauCa.gioKetThuc()))
-        );
-
-        Integer trungLich = jdbc.queryForObject("""
-                SELECT COUNT(*)
-                FROM phan_cong_ca pc
-                JOIN ca_lam_viec ca ON ca.id = pc.id_ca_lam_viec
-                WHERE pc.id_tai_khoan = ?
-                  AND pc.nhiem_vu = 'THU_NGAN'
-                  AND ca.id_chi_nhanh = ?
-                  AND ca.ngay_lam_viec = ?
-                  AND ca.id <> ?
-                  AND ca.gio_bat_dau < ?
-                  AND ca.gio_ket_thuc > ?
-                  AND ca.trang_thai IN ('DU_KIEN', 'DANG_DIEN_RA')
-                """, Integer.class,
-                request.idTaiKhoanThuNgan(),
-                tk.idChiNhanh(),
-                Date.valueOf(ngay),
-                idCa,
-                ketThuc,
-                batDau
-        );
-
-        if (trungLich != null && trungLich > 0) {
-            throw loiTrung(
-                    "Thu ngân đã được phân công vào một ca bị trùng giờ."
-            );
-        }
-
-        if (dsPhanCong.isEmpty()) {
+        Integer trung=jdbc.queryForObject("""
+                SELECT COUNT(*) FROM ca_lam_viec WHERE id_chi_nhanh=? AND id<>?
+                  AND ngay_lam_viec=? AND COALESCE(ten_ca,loai_ca)=? AND gio_bat_dau=? AND gio_ket_thuc=?
+                """,Integer.class,q.idChiNhanh(),idCa,Date.valueOf(ngay),ten,Timestamp.valueOf(start),Timestamp.valueOf(end));
+        if(trung!=null && trung>0) throw loi(HttpStatus.CONFLICT,"Ca này đã được tạo.");
+        if(idCa==0) {
             jdbc.update("""
-                    INSERT INTO phan_cong_ca
-                        (id_ca_lam_viec, id_tai_khoan, nhiem_vu)
-                    VALUES (?, ?, 'THU_NGAN')
-                    """, idCa, request.idTaiKhoanThuNgan());
-
-        } else if (!cungNhanVien) {
+                    INSERT INTO ca_lam_viec(id_chi_nhanh,ngay_lam_viec,loai_ca,ten_ca,gio_bat_dau,gio_ket_thuc,trang_thai)
+                    VALUES(?,?,?,?,?,?,'DU_KIEN')
+                    """,q.idChiNhanh(),Date.valueOf(ngay),moNgay?"TU_DO":"TUY_CHINH",ten,Timestamp.valueOf(start),Timestamp.valueOf(end));
+            idCa=jdbc.queryForObject("SELECT LAST_INSERT_ID()",Long.class);
+        } else {
+            jdbc.update("UPDATE ca_lam_viec SET ngay_lam_viec=?,ten_ca=?,gio_bat_dau=?,gio_ket_thuc=? WHERE id=?",
+                    Date.valueOf(ngay),ten,Timestamp.valueOf(start),Timestamp.valueOf(end),idCa);
+        }
+        for(PhanCong pc:cu) if(!moi.contains(pc.idNhanVien()))
+            jdbc.update("DELETE FROM phan_cong_ca WHERE id=?",pc.id());
+        if(!daMo) jdbc.update("UPDATE phan_cong_ca SET la_thu_ngan_chinh=0 WHERE id_ca_lam_viec=?",idCa);
+        for(Long id:moi) {
+            if(!daCo.contains(id)) jdbc.update("INSERT INTO phan_cong_ca(id_ca_lam_viec,id_tai_khoan,nhiem_vu,la_thu_ngan_chinh) VALUES(?,?,'THU_NGAN',0)",idCa,id);
+            jdbc.update("UPDATE tai_khoan SET ma_qr_nhan_vien=? WHERE id=? AND ma_qr_nhan_vien IS NULL",
+                    "NV-"+UUID.randomUUID(),id);
+        }
+        if(!daMo) jdbc.update("UPDATE phan_cong_ca SET la_thu_ngan_chinh=1 WHERE id_ca_lam_viec=? AND id_tai_khoan=?",idCa,r.idThuNganChinh());
+        if(moNgay) {
             jdbc.update("""
-                    UPDATE phan_cong_ca
-                    SET id_tai_khoan = ?
-                    WHERE id = ?
-                    """, request.idTaiKhoanThuNgan(), idPhanCong);
+                    INSERT INTO lich_su_thao_tac(id_tai_khoan,loai_thao_tac,doi_tuong_tac_dong,
+                        id_doi_tuong,noi_dung_thay_doi,thoi_gian_tao)
+                    VALUES(?,'TAO_CA_TU_DO','ca_lam_viec',?,?,NOW())
+                    """,q.id(),idCa,"Ca tự do: "+ten+"; bắt đầu "+start+"; kết thúc "+end
+                            +"; thu ngân chính #"+r.idThuNganChinh()+"; nhân viên "+moi.stream().sorted().toList());
         }
-
-        return layDanhSachCa(ngay.toString(), principal)
-                .stream()
-                .filter(c -> c.loaiCa().equals(loaiCa))
-                .findFirst()
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND,
-                        "Không tìm thấy ca vừa phân công."
-                ));
+        return docResponse(timCa(idCa,q.idChiNhanh()),now);
     }
 
-    private TaiKhoanQuanLy layQuanLy(String tenDangNhap) {
-        List<TaiKhoanQuanLy> ketQua = jdbc.query("""
-                SELECT tk.id,
-                       tk.id_chi_nhanh,
-                       vt.ma_vai_tro,
-                       cn.trang_thai AS trang_thai_chi_nhanh
-                FROM tai_khoan tk
-                JOIN vai_tro vt ON vt.id = tk.id_vai_tro
-                LEFT JOIN chi_nhanh cn ON cn.id = tk.id_chi_nhanh
-                WHERE tk.ten_dang_nhap = ?
-                  AND tk.trang_thai = 'HOAT_DONG'
-                  AND vt.trang_thai = 'DANG_DUNG'
-                """, (rs, i) -> new TaiKhoanQuanLy(
-                rs.getLong("id"),
-                rs.getObject("id_chi_nhanh", Long.class),
-                rs.getString("ma_vai_tro"),
-                rs.getString("trang_thai_chi_nhanh")
-        ), tenDangNhap);
-
-        if (ketQua.isEmpty()) {
-            throw new ResponseStatusException(
-                    HttpStatus.UNAUTHORIZED,
-                    "Tài khoản không hợp lệ."
-            );
-        }
-
-        TaiKhoanQuanLy tk = ketQua.get(0);
-
-        if (!"MANAGER".equals(tk.maVaiTro())) {
-            throw loiCam("Chức năng này chỉ dành cho cửa hàng trưởng.");
-        }
-
-        if (tk.idChiNhanh() == null
-                || !"HOAT_DONG".equals(tk.trangThaiChiNhanh())) {
-            throw loiCam("Tài khoản chưa được gán chi nhánh hoạt động.");
-        }
-
-        return tk;
+    private Ca timCa(long id,long cn) {
+        return jdbc.query("""
+                SELECT id,ngay_lam_viec,loai_ca,COALESCE(ten_ca,loai_ca) AS ten,gio_bat_dau,gio_ket_thuc,trang_thai
+                FROM ca_lam_viec WHERE id=? AND id_chi_nhanh=?
+                """,(rs,i)->docCa(rs),id,cn).stream().findFirst().orElseThrow(()->loi(HttpStatus.NOT_FOUND,"Không tìm thấy ca."));
     }
 
-    private LocalDate ngayHienTai() {
-        return jdbc.queryForObject(
-                "SELECT CURDATE()",
-                (rs, i) -> rs.getDate(1).toLocalDate()
-        );
+    private boolean nhanVienHopLe(long id,long cn) {
+        Integer n=jdbc.queryForObject("""
+                SELECT COUNT(*) FROM tai_khoan tk JOIN vai_tro vt ON vt.id=tk.id_vai_tro
+                WHERE tk.id=? AND tk.id_chi_nhanh=? AND tk.trang_thai='HOAT_DONG'
+                AND vt.ma_vai_tro='CASHIER' AND vt.trang_thai='DANG_DUNG'
+                """,Integer.class,id,cn);
+        return n!=null && n==1;
     }
 
-    private LocalDate docNgay(String value) {
-        if (value == null || value.isBlank()) {
-            throw loiNhap("Ngày làm việc không hợp lệ.");
-        }
-
-        try {
-            return LocalDate.parse(value.strip());
-        } catch (DateTimeParseException ex) {
-            throw loiNhap("Ngày phải có định dạng YYYY-MM-DD.");
-        }
+    private QuanLy layQuanLy(Principal p) {
+        if(p==null) throw loi(HttpStatus.UNAUTHORIZED,"Chưa đăng nhập.");
+        return jdbc.query("""
+                SELECT tk.id,tk.id_chi_nhanh FROM tai_khoan tk
+                JOIN vai_tro vt ON vt.id=tk.id_vai_tro JOIN chi_nhanh cn ON cn.id=tk.id_chi_nhanh
+                WHERE tk.ten_dang_nhap=? AND tk.trang_thai='HOAT_DONG' AND cn.trang_thai='HOAT_DONG'
+                  AND vt.ma_vai_tro='MANAGER' AND vt.trang_thai='DANG_DUNG'
+                """,(rs,i)->new QuanLy(rs.getLong(1),rs.getLong(2)),p.getName()).stream().findFirst()
+                .orElseThrow(()->loi(HttpStatus.FORBIDDEN,"Chức năng dành cho cửa hàng trưởng chi nhánh hoạt động."));
     }
 
-    private ResponseStatusException loiNhap(String message) {
-        return new ResponseStatusException(
-                HttpStatus.BAD_REQUEST, message
-        );
+    private void khoaChiNhanh(long cn) {
+        if(jdbc.query("SELECT id FROM chi_nhanh WHERE id=? AND trang_thai='HOAT_DONG' FOR UPDATE",
+                (rs,i)->rs.getLong(1),cn).isEmpty())
+            throw loi(HttpStatus.FORBIDDEN,"Chi nhánh không hoạt động.");
     }
 
-    private ResponseStatusException loiCam(String message) {
-        return new ResponseStatusException(
-                HttpStatus.FORBIDDEN, message
-        );
+    private LocalDateTime bayGio(){
+        return jdbc.queryForObject("SELECT NOW()",(rs,i)->rs.getTimestamp(1).toLocalDateTime());
     }
-
-    private ResponseStatusException loiTrung(String message) {
-        return new ResponseStatusException(
-                HttpStatus.CONFLICT, message
-        );
+    private LocalDate docNgay(String s){
+        try{return LocalDate.parse(s==null?"":s);}catch(DateTimeParseException e){throw loi(HttpStatus.BAD_REQUEST,"Ngày không hợp lệ.");}
     }
+    private LocalTime docGio(String s){
+        try{return LocalTime.parse(s==null?"":s).withSecond(0).withNano(0);}catch(DateTimeParseException e){throw loi(HttpStatus.BAD_REQUEST,"Giờ không hợp lệ.");}
+    }
+    private ResponseStatusException loi(HttpStatus s,String msg){return new ResponseStatusException(s,msg);}
 }

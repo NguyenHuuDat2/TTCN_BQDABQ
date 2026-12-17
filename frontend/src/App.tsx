@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import MainLayout, { menuTheoVaiTro } from './layouts/MainLayout'
@@ -7,13 +6,17 @@ import BanHangPage from './features/ban_hang/BanHangPage'
 import DangNhapPage from './features/dang_nhap/DangNhapPage'
 import TaiKhoanPage from './features/tai_khoan/TaiKhoanPage'
 import ChiNhanhPage from './features/chi_nhanh/ChiNhanhPage'
-import TongQuanChiNhanhPage from './features/chi_nhanh/TongQuanChiNhanhPage'
 import CaThuNganPage from './features/ca_thu_ngan/CaThuNganPage'
 import DoiSoatCaPage from './features/ca_thu_ngan/DoiSoatCaPage'
 import QuanLyCaPage from './features/quan_ly_ca/QuanLyCaPage'
 import KhachHangPage from './features/khach_hang/KhachHangPage'
 import KhuyenMaiPage from './features/khuyen_mai/KhuyenMaiPage'
 import TonKhoPage from './features/ton_kho/TonKhoPage'
+import DieuChuyenPage from './features/dieu_chuyen/DieuChuyenPage'
+import TongQuanPosPage from './features/bao_cao/TongQuanPosPage'
+import BaoCaoPosPage from './features/bao_cao/BaoCaoPosPage'
+import LichSuHoaDonPage from './features/lich_su_ban_hang/LichSuHoaDonPage'
+import NhanVienChiNhanhPage from './features/lich_su_ban_hang/NhanVienChiNhanhPage'
 import {
   dangXuat,
   layTaiKhoanHienTai,
@@ -124,19 +127,30 @@ export default function App() {
   const trangDau = trangDauTheoVaiTro[taiKhoan.maVaiTro]
 
   function noiDungTrang(path: string, label: string) {
+    // Cùng trang tổng quan, backend trả dữ liệu theo vai trò đăng nhập.
+    if (
+      path === '/tong-quan' ||
+      path === '/chi-nhanh/tong-quan' ||
+      path === '/thu-ngan/tong-quan'
+    ) {
+      return <TongQuanPosPage />
+    }
+
+    if (path === '/bao-cao') return <BaoCaoPosPage />
+    if (path === '/lich-su-ban-hang') return <LichSuHoaDonPage />
+    if (path === '/chi-nhanh/nhan-vien') return <NhanVienChiNhanhPage />
+
     if (path === '/san-pham') return <SanPhamPage />
     if (path === '/ban-hang') return <BanHangPage />
     if (path === '/tai-khoan') return <TaiKhoanPage />
     if (path === '/chi-nhanh') return <ChiNhanhPage />
-    if (path === '/chi-nhanh/tong-quan') {
-      return <TongQuanChiNhanhPage />
-    }
     if (path === '/thu-ngan/ca') return <CaThuNganPage />
     if (path === '/thu-ngan/doi-soat') return <DoiSoatCaPage />
     if (path === '/chi-nhanh/quan-ly-ca') return <QuanLyCaPage />
     if (path === '/thu-ngan/khach-hang') return <KhachHangPage />
     if (path === '/khuyen-mai') return <KhuyenMaiPage />
     if (path === '/ton-kho') return <TonKhoPage />
+    if (path === '/dieu-chuyen') return <DieuChuyenPage />
 
     return <TrangDangXayDung tenTrang={label} />
   }

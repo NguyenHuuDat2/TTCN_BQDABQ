@@ -7,6 +7,8 @@ import {
   type FormEvent,
 } from 'react'
 import { createPortal } from 'react-dom'
+import { Link, useOutletContext } from 'react-router-dom'
+import { taoKhachHang } from '../khach_hang/khachHangApi'
 import { Minus, Plus, Printer, Search, ShoppingCart, Trash2 } from 'lucide-react'
 import QuetMaVach from '../../components/QuetMaVach'
 import { guiYeuCauGhi } from '../dang_nhap/xacThucApi'
@@ -347,7 +349,76 @@ function CuaSoBienLai({
   )
 }
 
+type BanNhapPOS = {
+  gioHang: DongGioHang[]
+  soDienThoai: string
+  khachHang: KhachHang | null
+  soDiemSuDung: string
+  phuongThuc: PhuongThuc | null
+  tienKhachDua: string
+  phieuDangGui: PhieuThu | null
+}
+
+const boNhoBanNhap = new Map<string, BanNhapPOS>()
+function docBanNhap(khoa: string): BanNhapPOS | null {
+  try {
+    const raw = sessionStorage.getItem(khoa)
+    if (raw) {
+      const v = JSON.parse(raw) as BanNhapPOS
+      if (Array.isArray(v.gioHang) && v.gioHang.every(d => d.sanPham && Number.isSafeInteger(d.sanPham.id) && Number.isSafeInteger(d.soLuong) && d.soLuong > 0)) return v
+    }
+  } catch { /* Không có sessionStorage: vẫn giữ khi đổi trang trong SPA. */ }
+  return boNhoBanNhap.get(khoa) ?? null
+}
+function ghiBanNhap(khoa: string, v: BanNhapPOS) {
+  if (v.gioHang.length === 0 && !v.phieuDangGui) {
+    boNhoBanNhap.delete(khoa)
+    try { sessionStorage.removeItem(khoa) } catch { /* fallback */ }
+    return
+  }
+  boNhoBanNhap.set(khoa, v)
+  try { sessionStorage.setItem(khoa, JSON.stringify(v)) } catch { /* fallback */ }
+}
+function xoaBanNhapDaThu(khoa: string, ma: string) {
+  if (docBanNhap(khoa)?.phieuDangGui?.maYeuCau !== ma) return
+  boNhoBanNhap.delete(khoa)
+  try { sessionStorage.removeItem(khoa) } catch { /* fallback */ }
+}
+
+// Xác định phiên từ Backend, không dựa vào ID ca do trình duyệt tự cung cấp.
 export default function BanHangPage() {
+  const taiKhoan = useOutletContext<{ id: number; idChiNhanh: number | null }>()
+  return <BanHangKiemTraPhien key={`${taiKhoan.id}:${taiKhoan.idChiNhanh}`} taiKhoan={taiKhoan} />
+}
+
+function BanHangKiemTraPhien({ taiKhoan }: { taiKhoan: { id: number; idChiNhanh: number | null } }) {
+  const [phien, setPhien] = useState<{ id: number } | null | undefined>(undefined)
+  const [loiPhien, setLoiPhien] = useState('')
+  const [lanTai, setLanTai] = useState(0)
+  useEffect(() => {
+    const c = new AbortController()
+    async function taiPhien() {
+      try {
+        const r = await fetch('/api/thu-ngan/phien/hien-tai', { credentials: 'same-origin', cache: 'no-store', signal: c.signal })
+        if (r.status === 204) { if (!c.signal.aborted) setPhien(null); return }
+        if (!r.ok) throw new Error(`Không tải được phiên thu ngân (HTTP ${r.status}).`)
+        const data = await r.json()
+        if (!Number.isSafeInteger(data?.id) || data.id <= 0) throw new Error('Thông tin phiên thu ngân không hợp lệ.')
+        if (!c.signal.aborted) setPhien({ id: data.id })
+      } catch (e) { if (!c.signal.aborted) setLoiPhien(e instanceof Error ? e.message : 'Không tải được phiên thu ngân.') }
+    }
+    void taiPhien()
+    return () => c.abort()
+  }, [taiKhoan.id, taiKhoan.idChiNhanh, lanTai])
+  if (loiPhien) return <section className="p-3"><div role="alert" className="text-danger mb-2">{loiPhien}</div><button className="btn btn-outline-primary" onClick={() => { setLoiPhien(''); setPhien(undefined); setLanTai(n => n + 1) }}>Thử lại</button></section>
+  if (phien === undefined) return <p className="p-3 text-secondary">Đang kiểm tra phiên thu ngân…</p>
+  if (!phien) return <section className="p-3"><h1 className="h4">Chưa mở phiên thu ngân</h1><p>Vui lòng mở ca trước khi bán hàng.</p><Link className="btn btn-primary" to="/thu-ngan/ca">Đến trang ca thu ngân</Link></section>
+  const khoa = `pos-d:gio-hang:v1:${taiKhoan.id}:${taiKhoan.idChiNhanh}:${phien.id}`
+  return <BanHangTheoPhien key={khoa} khoaBanNhap={khoa} idPhien={phien.id} />
+}
+
+function BanHangTheoPhien({ khoaBanNhap, idPhien }: { khoaBanNhap: string; idPhien: number }) {
+  const [banNhap] = useState(() => docBanNhap(khoaBanNhap))
   const [danhSach, setDanhSach] = useState<SanPham[]>([])
   const [dangTai, setDangTai] = useState(true)
   const [loiDanhSach, setLoiDanhSach] = useState('')
@@ -358,36 +429,83 @@ export default function BanHangPage() {
   const [moUuDai, setMoUuDai] = useState(false)
   const [moMenhGia, setMoMenhGia] = useState(false)
   const [dangTra, setDangTra] = useState(false)
-  const [gioHang, setGioHang] = useState<DongGioHang[]>([])
+  const [gioHang, setGioHang] = useState<DongGioHang[]>(banNhap?.gioHang ?? [])
+  const gioHangRef = useRef<DongGioHang[]>(banNhap?.gioHang ?? [])
+  const dangKiemTon = useRef(false)
+  const [dangKiemTonUi, setDangKiemTonUi] = useState(false)
+  const [tonDaKiem, setTonDaKiem] = useState<Record<number, number>>({})
+  const capNhatGio = useCallback((fn: (ds: DongGioHang[]) => DongGioHang[]) => {
+    const moi = fn(gioHangRef.current)
+    gioHangRef.current = moi
+    setGioHang(moi)
+  }, [])
   const [thongBao, setThongBao] = useState('')
   const [loi, setLoi] = useState('')
 
-  const [soDienThoai, setSoDienThoai] = useState('')
-  const [khachHang, setKhachHang] = useState<KhachHang | null>(null)
+  const [soDienThoai, setSoDienThoai] = useState(banNhap?.soDienThoai ?? '')
+  const [khachHang, setKhachHang] = useState<KhachHang | null>(banNhap?.phieuDangGui ? banNhap.khachHang : null)
   const [dangTimKhach, setDangTimKhach] = useState(false)
   const [loiKhach, setLoiKhach] = useState('')
+  const [goiYKhach, setGoiYKhach] = useState<KhachHang[]>([])
+  const [moThemKhach, setMoThemKhach] = useState(false)
+  const [tenKhachMoi, setTenKhachMoi] = useState('')
+  const [sdtKhachMoi, setSdtKhachMoi] = useState('')
+  const [dangThemKhach, setDangThemKhach] = useState(false)
+  const [loiThemKhach, setLoiThemKhach] = useState('')
 
   const [danhSachKhuyenMai, setDanhSachKhuyenMai] = useState<KhuyenMai[]>([])
   const [daTaiKhuyenMai, setDaTaiKhuyenMai] = useState(false)
-  const [soDiemSuDung, setSoDiemSuDung] = useState('0')
+  const [soDiemSuDung, setSoDiemSuDung] = useState(banNhap?.soDiemSuDung ?? '0')
   const [loiKhuyenMai, setLoiKhuyenMai] = useState('')
 
-  const [phuongThuc, setPhuongThuc] = useState<PhuongThuc | null>(null)
-  const [tienKhachDua, setTienKhachDua] = useState('')
+  const [phuongThuc, setPhuongThuc] = useState<PhuongThuc | null>(banNhap?.phuongThuc ?? null)
+  const [tienKhachDua, setTienKhachDua] = useState(banNhap?.tienKhachDua ?? '')
   const [dangThuTien, setDangThuTien] = useState(false)
-  const [choKiemTra, setChoKiemTra] = useState(false)
+  const [choKiemTra, setChoKiemTra] = useState(Boolean(banNhap?.phieuDangGui))
   const [loiThanhToan, setLoiThanhToan] = useState('')
   const [bienLai, setBienLai] = useState<BienLai | null>(null)
   const [moBienLai, setMoBienLai] = useState(false)
 
   const dangXuLyMa = useRef(false)
   const dangGuiPhieu = useRef(false)
-  const phieuDangGui = useRef<PhieuThu | null>(null)
+  const phieuDangGui = useRef<PhieuThu | null>(banNhap?.phieuDangGui ?? null)
   const lanTimKhach = useRef(0)
   const amThanh = useRef<AudioContext | null>(null)
 
-  const khoaGio = dangThuTien || choKiemTra
+  const khoaGio = dangThuTien || choKiemTra || dangKiemTonUi || dangTra || dangThemKhach
   const chuaChonKhach = Boolean(soDienThoai.trim()) && !khachHang
+
+  useEffect(() => {
+    ghiBanNhap(khoaBanNhap, { gioHang, soDienThoai, khachHang, soDiemSuDung,
+      phuongThuc, tienKhachDua, phieuDangGui: phieuDangGui.current })
+  }, [khoaBanNhap, gioHang, soDienThoai, khachHang, soDiemSuDung, phuongThuc, tienKhachDua, choKiemTra, dangThuTien])
+
+  useEffect(() => {
+    if (phieuDangGui.current || khachHang) return
+    const tim = soDienThoai.trim()
+    if (tim.length < (/^[+0-9]+$/.test(tim) ? 3 : 2)) return
+    const c = new AbortController()
+    const lan = ++lanTimKhach.current
+    const timer = window.setTimeout(async () => {
+      setDangTimKhach(true)
+      setLoiKhach('')
+      try {
+        const query = new URLSearchParams({ tuKhoa: tim })
+        const r = await fetch(`/api/ban-hang/khach-hang?${query}`, { credentials: 'same-origin', cache: 'no-store', signal: c.signal })
+        if (!r.ok) throw new Error(`Không tra được khách hàng (HTTP ${r.status}).`)
+        const ds: KhachHang[] = await r.json()
+        if (c.signal.aborted || lan !== lanTimKhach.current) return
+        const khop = ds.find(k => k.soDienThoai === tim)
+        if (khop) { setKhachHang(khop); setGoiYKhach([]) }
+        else { setGoiYKhach(ds); if (!ds.length) setLoiKhach('Không tìm thấy thành viên. Có thể thêm khách mới hoặc chọn khách lẻ.') }
+      } catch (e) {
+        if (!c.signal.aborted && lan === lanTimKhach.current) setLoiKhach(e instanceof Error ? e.message : 'Không tra được khách hàng.')
+      } finally {
+        if (!c.signal.aborted && lan === lanTimKhach.current) setDangTimKhach(false)
+      }
+    }, 350)
+    return () => { c.abort(); window.clearTimeout(timer) }
+  }, [soDienThoai, khachHang])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -560,68 +678,45 @@ export default function BanHangPage() {
     setKhachHang(null)
     setSoDiemSuDung('0')
     setDangTimKhach(false)
+    setGoiYKhach([])
+    setMoThemKhach(false)
     setLoiKhach('')
     setLoiThanhToan('')
   }
 
-  async function timKhachHang(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-
-    const sdt = soDienThoai.trim()
-
-    if (!sdt || phieuDangGui.current) return
-
-    const lan = ++lanTimKhach.current
-
-    setDangTimKhach(true)
-    setKhachHang(null)
+  function chonKhach(khach: KhachHang) {
+    lanTimKhach.current += 1
+    setKhachHang(khach)
+    setSoDienThoai(khach.soDienThoai)
     setSoDiemSuDung('0')
+    setGoiYKhach([])
+    setDangTimKhach(false)
     setLoiKhach('')
+    setLoiThanhToan('')
+  }
 
-    try {
-      const query = new URLSearchParams({
-        soDienThoai: sdt,
-      })
+  function batDauThemKhach() {
+    setTenKhachMoi('')
+    setSdtKhachMoi(/^\+?[0-9]+$/.test(soDienThoai.trim()) ? soDienThoai.trim() : '')
+    setLoiThemKhach('')
+    setMoThemKhach(true)
+  }
 
-      const res = await fetch(
-        `/api/ban-hang/khach-hang?${query}`,
-        {
-          credentials: 'same-origin',
-          cache: 'no-store',
-        },
-      )
-
-      if (!res.ok) {
-        throw new Error(
-          `Không tra được khách hàng (HTTP ${res.status}).`,
-        )
-      }
-
-      const ds: KhachHang[] = await res.json()
-
-      if (lan !== lanTimKhach.current) return
-
-      if (!ds.length) {
-        setLoiKhach(
-          'Không tìm thấy khách. Kiểm tra số điện thoại hoặc chọn Khách lẻ.',
-        )
-        return
-      }
-
-      setKhachHang(ds[0])
-    } catch (error) {
-      if (lan === lanTimKhach.current) {
-        setLoiKhach(
-          error instanceof Error
-            ? error.message
-            : 'Không tra được khách hàng.',
-        )
-      }
-    } finally {
-      if (lan === lanTimKhach.current) {
-        setDangTimKhach(false)
-      }
+  async function luuKhachMoi(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    if (dangThemKhach || phieuDangGui.current) return
+    if (!tenKhachMoi.trim() || !/^\+?[0-9]{7,20}$/.test(sdtKhachMoi.trim())) {
+      setLoiThemKhach('Nhập họ tên và số điện thoại hợp lệ.'); return
     }
+    setDangThemKhach(true)
+    setLoiThemKhach('')
+    try {
+      const kh = await taoKhachHang({ hoTen: tenKhachMoi.trim(), soDienThoai: sdtKhachMoi.trim() })
+      chonKhach(kh)
+      setMoThemKhach(false)
+      setThongBao('Đã đăng ký và chọn khách hàng mới.')
+    } catch (e) { setLoiThemKhach(e instanceof Error ? e.message : 'Không tạo được khách hàng.') }
+    finally { setDangThemKhach(false) }
   }
 
   function chuanBiAmThanh() {
@@ -638,7 +733,7 @@ export default function BanHangPage() {
     }
   }
 
-  function phatAmThanhThanhCong() {
+  function phatAmThanhThanhCong(phuongThuc: PhuongThuc) {
     const ctx = amThanh.current
 
     if (!ctx || ctx.state !== 'running') return
@@ -646,7 +741,11 @@ export default function BanHangPage() {
     try {
       const batDau = ctx.currentTime
 
-      for (const [doTre, tanSo] of [[0, 660], [0.12, 880]]) {
+      // Tien mat: 3 not tang dan, dai khoang 1 giay. QR giu am bao cu.
+      const cacNot = phuongThuc === 'TIEN_MAT'
+        ? [[0, 660, .23], [.27, 880, .23], [.54, 1047, .46]]
+        : [[0, 660, .17], [.12, 880, .17]]
+      for (const [doTre, tanSo, doDai] of cacNot) {
         const osc = ctx.createOscillator()
         const gain = ctx.createGain()
         const t = batDau + doTre
@@ -655,8 +754,8 @@ export default function BanHangPage() {
         osc.frequency.value = tanSo
 
         gain.gain.setValueAtTime(0.001, t)
-        gain.gain.exponentialRampToValueAtTime(0.12, t + 0.015)
-        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.16)
+        gain.gain.exponentialRampToValueAtTime(phuongThuc === 'TIEN_MAT' ? 0.20 : 0.12, t + 0.015)
+        gain.gain.exponentialRampToValueAtTime(0.001, t + doDai - .01)
 
         osc.connect(gain)
         gain.connect(ctx.destination)
@@ -667,37 +766,56 @@ export default function BanHangPage() {
         }
 
         osc.start(t)
-        osc.stop(t + 0.17)
+        osc.stop(t + doDai)
       }
     } catch {
       return
     }
   }
 
-  const themSanPham = useCallback((sp: SanPham) => {
-    if (phieuDangGui.current) return
-
-    setGioHang((ds) => {
-      if (!ds.some((dong) => dong.sanPham.id === sp.id)) {
-        return [...ds, { sanPham: sp, soLuong: 1 }]
-      }
-
-      return ds.map((dong) =>
-        dong.sanPham.id === sp.id
-          ? { ...dong, soLuong: dong.soLuong + 1 }
-          : dong,
-      )
-    })
-
+  const themSanPham = useCallback(async (sp: SanPham) => {
+    if (phieuDangGui.current || dangKiemTon.current) return false
+    dangKiemTon.current = true
+    setDangKiemTonUi(true)
     setLoi('')
-    setLoiThanhToan('')
-    setThongBao(`Đã thêm ${sp.tenSanPham}.`)
-  }, [])
+    setThongBao('')
+    try {
+      const res = await fetch(`/api/ban-hang/ton-kha-dung?idSanPham=${sp.id}`, {
+        credentials: 'same-origin', cache: 'no-store',
+      })
+      if (!res.ok) {
+        const body = await res.json().catch(() => null)
+        throw new Error(body?.thongBao || `Không kiểm tra được tồn ${sp.tenSanPham} (HTTP ${res.status}).`)
+      }
+      const data = await res.json() as {idSanPham: number; soLuongKhaDung: number}
+      if (data.idSanPham !== sp.id || !Number.isInteger(data.soLuongKhaDung) || data.soLuongKhaDung < 0) {
+        throw new Error(`Dữ liệu tồn kho của ${sp.tenSanPham} không hợp lệ.`)
+      }
+      setTonDaKiem(old => ({ ...old, [sp.id]: data.soLuongKhaDung }))
+      const daChon = gioHangRef.current.find(d => d.sanPham.id === sp.id)?.soLuong ?? 0
+      if (daChon + 1 > data.soLuongKhaDung) {
+        throw new Error(`${sp.tenSanPham}: còn ${data.soLuongKhaDung} ${sp.donViTinh} khả dụng; giỏ đang có ${daChon}. Không thể thêm.`)
+      }
+      if (phieuDangGui.current) return false
+      capNhatGio(ds => ds.some(d => d.sanPham.id === sp.id)
+        ? ds.map(d => d.sanPham.id === sp.id ? { ...d, soLuong: d.soLuong + 1 } : d)
+        : [...ds, { sanPham: sp, soLuong: 1 }])
+      setLoiThanhToan('')
+      setThongBao(`Đã thêm ${sp.tenSanPham}.`)
+      return true
+    } catch (e) {
+      setLoi(e instanceof Error ? e.message : 'Không kiểm tra được tồn kho.')
+      return false
+    } finally {
+      dangKiemTon.current = false
+      setDangKiemTonUi(false)
+    }
+  }, [capNhatGio])
 
   const themTheoMaVach = useCallback(async (giaTri: string) => {
     const ma = giaTri.trim()
 
-    if (!ma || dangXuLyMa.current || phieuDangGui.current) {
+    if (!ma || dangXuLyMa.current || dangKiemTon.current || phieuDangGui.current) {
       return false
     }
 
@@ -713,7 +831,7 @@ export default function BanHangPage() {
         throw new Error(`${sp.tenSanPham} đang ngừng dùng.`)
       }
 
-      themSanPham(sp)
+      await themSanPham(sp)
     } catch (error) {
       setLoi(
         error instanceof Error
@@ -731,7 +849,7 @@ export default function BanHangPage() {
   async function nhanEnter(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
-    if (!tim || dangXuLyMa.current || phieuDangGui.current) {
+    if (!tim || dangXuLyMa.current || dangKiemTon.current || phieuDangGui.current) {
       return
     }
 
@@ -743,8 +861,7 @@ export default function BanHangPage() {
     )
 
     if (khopMa || ketQua.length === 1) {
-      themSanPham(khopMa ?? ketQua[0])
-      setTuKhoa('')
+      if (await themSanPham(khopMa ?? ketQua[0])) setTuKhoa('')
       return
     }
 
@@ -761,7 +878,8 @@ export default function BanHangPage() {
   }
 
   function lamTrongGio() {
-    setGioHang([])
+    capNhatGio(() => [])
+    setTonDaKiem({})
     setPhuongThuc(null)
     setTienKhachDua('')
     setTuKhoa('')
@@ -774,12 +892,17 @@ export default function BanHangPage() {
   }
 
   function doiSoLuong(id: number, thayDoi: number) {
-    if (phieuDangGui.current) return
+    if (phieuDangGui.current || dangKiemTon.current || dangXuLyMa.current) return
+    if (thayDoi > 0) {
+      const dong = gioHangRef.current.find(d => d.sanPham.id === id)
+      if (dong) void themSanPham(dong.sanPham)
+      return
+    }
 
     setThongBao('')
     setLoiThanhToan('')
 
-    setGioHang((ds) =>
+    capNhatGio((ds) =>
       ds.map((dong) =>
         dong.sanPham.id === id
           ? {
@@ -792,7 +915,7 @@ export default function BanHangPage() {
   }
 
   function xoaDong(id: number) {
-    if (phieuDangGui.current) return
+    if (phieuDangGui.current || dangKiemTon.current || dangXuLyMa.current) return
 
     if (gioHang.length === 1) {
       lamTrongGio()
@@ -801,7 +924,7 @@ export default function BanHangPage() {
 
     setThongBao('')
     setLoiThanhToan('')
-    setGioHang((ds) => ds.filter((dong) => dong.sanPham.id !== id))
+    capNhatGio((ds) => ds.filter((dong) => dong.sanPham.id !== id))
   }
 
   function congMenhGia(menhGia: number) {
@@ -823,7 +946,7 @@ export default function BanHangPage() {
   }
 
   async function xacNhanThanhToan() {
-    if (dangGuiPhieu.current || dangXuLyMa.current) return
+    if (dangGuiPhieu.current || dangXuLyMa.current || dangKiemTon.current || dangThemKhach || moThemKhach) return
 
     let phieu = phieuDangGui.current
 
@@ -872,6 +995,8 @@ export default function BanHangPage() {
       }
 
       phieuDangGui.current = phieu
+      ghiBanNhap(khoaBanNhap, { gioHang, soDienThoai, khachHang, soDiemSuDung,
+        phuongThuc, tienKhachDua, phieuDangGui: phieu })
     }
 
     chuanBiAmThanh()
@@ -891,6 +1016,7 @@ export default function BanHangPage() {
         },
         body: JSON.stringify({
           maYeuCau: phieu.maYeuCau,
+          idPhienDuKien: idPhien,
           idKhachHang: phieu.idKhachHang,
           tienKhachDua: phieu.tienKhachDua,
           soDiemSuDung: phieu.soDiemSuDung,
@@ -914,11 +1040,15 @@ export default function BanHangPage() {
 
         const duLieu = await res.json().catch(() => null)
 
-        setLoiThanhToan(
-          typeof duLieu?.thongBao === 'string'
-            ? duLieu.thongBao
-            : loiHttp[res.status],
-        )
+        let thongBaoLoi = typeof duLieu?.thongBao === 'string'
+          ? duLieu.thongBao : loiHttp[res.status]
+        // Tuong thich ca backend cu chi tra ID san pham.
+        const idLoi = thongBaoLoi.match(/Kiểm tra sản phẩm và tồn kho tại chi nhánh, ID (\d+)\./)
+        if (idLoi) {
+          const dong = gioHang.find(x => x.sanPham.id === Number(idLoi[1]))
+          if (dong) thongBaoLoi = `Không thể bán ${dong.sanPham.tenSanPham} (${dong.sanPham.maSanPham}). Cần ${dong.soLuong}; kiểm tra tồn kho hoặc trạng thái sản phẩm tại chi nhánh.`
+        }
+        setLoiThanhToan(thongBaoLoi)
 
         if (!choKiemTra) {
           phieuDangGui.current = null
@@ -936,16 +1066,17 @@ export default function BanHangPage() {
         throw new Error('Biên lai trả về chưa hợp lệ.')
       }
 
+      xoaBanNhapDaThu(khoaBanNhap, phieu.maYeuCau)
       phieuDangGui.current = null
       setChoKiemTra(false)
       lamTrongGio()
       setBienLai(ketQuaThu)
-      phatAmThanhThanhCong()
+      phatAmThanhThanhCong(phieu.phuongThuc)
       setMoBienLai(true)
     } catch {
       setChoKiemTra(true)
       setLoiThanhToan(
-        'Chưa nhận được biên lai. Giữ trang mở và bấm “Kiểm tra lại thanh toán”.',
+        'Chưa nhận được biên lai. Bấm “Kiểm tra lại thanh toán” để gửi lại cùng mã yêu cầu; không thu tiền lần nữa.',
       )
     } finally {
       dangGuiPhieu.current = false
@@ -966,14 +1097,29 @@ export default function BanHangPage() {
         .pos-page .pos-scan-panel { grid-area: scan; min-width: 0; }
         .pos-page .pos-cart-panel { grid-area: cart; min-width: 0; }
         .pos-page .pos-pay-panel { grid-area: pay; min-width: 0; }
-        @media (min-width: 1200px) {
+        @media (min-width: 992px) and (min-height: 560px) {
           .pos-page .pos-workspace {
-            grid-template-columns: minmax(0, 1.8fr) minmax(320px, 1fr);
-            grid-template-areas: "cart scan" "cart pay";
-            grid-template-rows: auto 1fr;
+            grid-template-columns: minmax(0, 1.5fr) minmax(310px, 1fr);
+            grid-template-areas: "scan pay" "cart pay";
+            grid-template-rows: auto minmax(0, 1fr);
+            height: calc(100dvh - 120px);
+            align-items: stretch;
           }
+          .pos-page .pos-scan-panel { max-height: 42dvh; overflow: auto; }
+          .pos-page .pos-cart-panel, .pos-page .pos-pay-panel { min-height: 0; }
+          .pos-page .pos-cart-panel > .card, .pos-page .pos-payment-card {
+            height: 100%; display: flex; flex-direction: column; min-height: 0;
+          }
+          .pos-page .pos-cart-list, .pos-page .pos-payment-body {
+            flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+          }
+          .pos-page .pos-payment-submit { flex: 0 0 auto; }
+          .pos-page .pos-cart-panel > .card > :not(.pos-cart-list) { flex-shrink: 0; }
         }
-        .pos-page .pos-cart-list { min-height: 180px; }
+        .pos-page .pos-cart-list { min-width: 0; }
+        .pos-page .pos-payment-error { max-height: 6rem; overflow-y: auto; overflow-wrap: anywhere; }
+        .pos-page .pos-payment-body { min-width: 0; }
+        .pos-page .pos-payment-body fieldset { min-width: 0; }
         .pos-page .pos-cart-row {
           display: grid;
           grid-template-columns: minmax(0, 1fr) auto;
@@ -1032,7 +1178,7 @@ export default function BanHangPage() {
                 className="btn btn-primary"
                 disabled={khoaGio || dangTra || !tim}
               >
-                {dangTra ? 'Đang tra…' : 'Thêm'}
+                {dangTra || dangKiemTonUi ? 'Đang kiểm tra…' : 'Thêm'}
               </button>
             </form>
 
@@ -1106,7 +1252,7 @@ export default function BanHangPage() {
                     type="button"
                     className="btn btn-sm btn-outline-primary flex-shrink-0"
                     disabled={khoaGio}
-                    onClick={() => themSanPham(sp)}
+                    onClick={() => void themSanPham(sp)}
                   >
                     Thêm
                   </button>
@@ -1172,6 +1318,7 @@ export default function BanHangPage() {
                         <strong>{sp.tenSanPham}</strong>
                         <div className="small text-secondary">
                           {tienViet.format(sp.giaBan)} / {sp.donViTinh}
+                          {tonDaKiem[sp.id] !== undefined && <div className="small text-secondary">Khả dụng lúc kiểm tra: {tonDaKiem[sp.id]}</div>}
                         </div>
                       </div>
                       <strong className="small text-nowrap">
@@ -1230,178 +1377,7 @@ export default function BanHangPage() {
             )}
             {gioHang.length > 0 && (
               <>
-                <fieldset disabled={khoaGio} className="border-0 p-0 m-0 pos-section-gap mt-2">
-                  <legend className="small fw-semibold mb-1">Khách hàng</legend>
-                  <form onSubmit={timKhachHang}>
-                    <div className="input-group input-group-sm">
-                      <input
-                        id="pos-sdt-khach"
-                        type="tel"
-                        className="form-control"
-                        maxLength={20}
-                        aria-label="Số điện thoại khách hàng"
-                        placeholder="Số điện thoại thành viên (bỏ trống = khách lẻ)"
-                        value={soDienThoai}
-                        onChange={(e) => doiSoDienThoai(e.target.value)}
-                      />
-                      <button
-                        type="submit"
-                        className="btn btn-outline-primary"
-                        disabled={dangTimKhach || !soDienThoai.trim()}
-                      >
-                        {dangTimKhach ? 'Đang tìm…' : 'Tìm'}
-                      </button>
-                    </div>
-                  </form>
-
-                  <div className="d-flex justify-content-between align-items-center gap-2 mt-1">
-                    <span className="small text-secondary" role="status">
-                      {khachHang
-                        ? `${khachHang.hoTen} · ${khachHang.diemHienCo.toLocaleString('vi-VN')} điểm`
-                        : chuaChonKhach
-                          ? 'Chưa xác nhận khách hàng'
-                          : 'Khách lẻ'}
-                    </span>
-                    {soDienThoai.trim() && (
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-link py-0"
-                        onClick={() => doiSoDienThoai('')}
-                      >
-                        Khách lẻ
-                      </button>
-                    )}
-                  </div>
-                  {loiKhach && (
-                    <div className="small text-danger" role="alert">
-                      {loiKhach}
-                    </div>
-                  )}
-                </fieldset>
-
-                <div className="pos-section-gap mt-2">
-                  <button
-                    type="button"
-                    className="btn btn-light border w-100 d-flex justify-content-between align-items-center text-start py-1"
-                    aria-expanded={moUuDai}
-                    aria-controls="pos-uu-dai"
-                    disabled={khoaGio}
-                    onClick={() => setMoUuDai((cu) => !cu)}
-                  >
-                    <span className="small fw-semibold">
-                      Khuyến mãi & điểm thành viên
-                    </span>
-                    <span className="small text-primary">
-                      {moUuDai
-                        ? 'Thu gọn'
-                        : !diemHopLe || !khuyenMaiHopLe
-                          ? 'Kiểm tra'
-                          : khuyenMaiChon || diemSuDung > 0
-                            ? 'Đang áp dụng'
-                            : 'Mở'}
-                    </span>
-                  </button>
-
-                  <div
-                    id="pos-uu-dai"
-                    hidden={!moUuDai}
-                    className="border rounded-3 p-2 mt-2"
-                  >
-                    <div className="row g-2 align-items-end">
-                      <div className="col-12 col-md-7">
-                        <label className="form-label small mb-1">
-                          Chương trình khuyến mãi tốt nhất
-                        </label>
-                        <div className="form-control form-control-sm bg-light d-flex align-items-center">
-                          {khuyenMaiChon
-                            ? `${khuyenMaiChon.tenChuongTrinh} · ${khuyenMaiChon.loaiGiamGia === 'PHAN_TRAM' ? `${khuyenMaiChon.giaTriGiam}%` : tienViet.format(khuyenMaiChon.giaTriGiam)}`
-                            : daTaiKhuyenMai ? 'Không có chương trình phù hợp' : 'Đang tải khuyến mãi…'}
-                        </div>
-                      </div>
-
-                      <div className="col-12 col-md-5">
-                        <label htmlFor="pos-diem-su-dung" className="form-label small mb-1">
-                          Điểm muốn dùng
-                        </label>
-                        <input
-                          id="pos-diem-su-dung"
-                          type="number"
-                          className="form-control form-control-sm"
-                          min="0"
-                          step="1"
-                          max={khachHang?.diemHienCo ?? 0}
-                          disabled={!khachHang}
-                          value={soDiemSuDung}
-                          onChange={(e) => {
-                            setSoDiemSuDung(e.target.value)
-                            setLoiThanhToan('')
-                          }}
-                        />
-                      </div>
-                    </div>
-
-                    {khuyenMaiChon && (
-                      <div className="small text-secondary mt-1">
-                        {khuyenMaiChon.hoaDonToiThieu !== null && (
-                          <span>
-                            Đơn tối thiểu {tienViet.format(khuyenMaiChon.hoaDonToiThieu)}
-                          </span>
-                        )}
-                        {khuyenMaiChon.giamToiDa !== null && (
-                          <span>
-                            {khuyenMaiChon.hoaDonToiThieu !== null ? ' · ' : ''}
-                            Giảm tối đa {tienViet.format(khuyenMaiChon.giamToiDa)}
-                          </span>
-                        )}
-                      </div>
-                    )}
-
-                    {!khuyenMaiHopLe && (
-                      <div className="small text-danger mt-1">
-                        Hóa đơn chưa đạt mức tối thiểu của chương trình khuyến mãi.
-                      </div>
-                    )}
-                    {!diemHopLe && (
-                      <div className="small text-danger mt-1">
-                        Số điểm sử dụng không hợp lệ hoặc vượt quá số điểm hiện có.
-                      </div>
-                    )}
-                    {loiKhuyenMai && (
-                      <div className="small text-danger mt-1" role="alert">
-                        {loiKhuyenMai}
-                      </div>
-                    )}
-                    <div className="small text-secondary mt-1">
-                      1 điểm = 100 VNĐ · Giảm từ điểm: {tienViet.format(giamDiemApDungTheoXu / 100)}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="border rounded-3 p-2 mt-2 pos-summary">
-                  <div className="d-flex justify-content-between">
-                    <span>Tổng tiền hàng</span>
-                    <strong>{tienViet.format(tongTheoXu / 100)}</strong>
-                  </div>
-                  {giamKhuyenMaiTheoXu > 0 && (
-                    <div className="d-flex justify-content-between text-secondary mt-1">
-                      <span>Giảm khuyến mãi</span>
-                      <span>-{tienViet.format(giamKhuyenMaiTheoXu / 100)}</span>
-                    </div>
-                  )}
-                  {giamDiemApDungTheoXu > 0 && (
-                    <div className="d-flex justify-content-between text-secondary mt-1">
-                      <span>Giảm từ điểm</span>
-                      <span>-{tienViet.format(giamDiemApDungTheoXu / 100)}</span>
-                    </div>
-                  )}
-                  <div className="d-flex justify-content-between align-items-center border-top mt-2 pt-2">
-                    <strong>Khách thanh toán</strong>
-                    <strong className="text-primary fs-5">
-                      {tienViet.format(tongThanhToanTheoXu / 100)}
-                    </strong>
-                  </div>
-                </div>
-
+                <div className="pos-payment-body pe-1">
                 <fieldset disabled={khoaGio} className="border-0 p-0 m-0 mt-2">
                   <legend className="small fw-semibold mb-1">Phương thức thanh toán</legend>
                   <div className="d-flex gap-2">
@@ -1525,13 +1501,162 @@ export default function BanHangPage() {
                   </div>
                 )}
 
-                {loiThanhToan && (
-                  <div role="alert" className="alert alert-danger small mt-2 mb-0 py-2">
-                    {loiThanhToan}
+                <fieldset disabled={khoaGio} className="border-0 p-0 m-0 pos-section-gap mt-2">
+                  <legend className="small fw-semibold mb-1">Khách hàng</legend>
+                  <div className="input-group input-group-sm">
+                    <span className="input-group-text bg-white"><Search size={15}/></span>
+                    <input id="pos-sdt-khach" type="text" autoComplete="off" className="form-control" maxLength={100}
+                      aria-label="Tên hoặc số điện thoại khách hàng"
+                      placeholder="Nhập tên hoặc số điện thoại…" value={soDienThoai}
+                      onChange={e => doiSoDienThoai(e.target.value)}
+                      onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); if (goiYKhach.length === 1) chonKhach(goiYKhach[0]) } }} />
                   </div>
-                )}
+                  {dangTimKhach && <div className="small text-secondary mt-1" role="status">Đang tìm thành viên…</div>}
+                  {!khachHang && goiYKhach.length > 0 && <div className="list-group shadow-sm mt-1" style={{maxHeight: 200, overflowY: 'auto'}}>
+                    {goiYKhach.map(kh => <button key={kh.id} type="button" className="list-group-item list-group-item-action py-2" onClick={() => chonKhach(kh)}>
+                      <div className="d-flex justify-content-between gap-2"><strong className="small">{kh.hoTen}</strong><span className="small text-primary">{kh.diemHienCo.toLocaleString('vi-VN')} điểm</span></div>
+                      <div className="small text-secondary">{kh.soDienThoai}</div>
+                    </button>)}
+                  </div>}
+                  <div className="d-flex justify-content-between align-items-center flex-wrap gap-1 mt-1">
+                    <span className={`small ${khachHang ? 'text-success' : 'text-secondary'}`} role="status">{khachHang ? `${khachHang.hoTen} · ${khachHang.diemHienCo.toLocaleString('vi-VN')} điểm` : chuaChonKhach ? 'Chưa chọn thành viên' : 'Khách lẻ'}</span>
+                    <div className="d-flex gap-1">
+                      {soDienThoai.trim() && <button type="button" className="btn btn-sm btn-link py-0" onClick={() => doiSoDienThoai('')}>Khách lẻ</button>}
+                      <button type="button" className="btn btn-sm btn-link py-0" onClick={batDauThemKhach}><Plus size={14}/> Thêm khách mới</button>
+                    </div>
+                  </div>
+                  {loiKhach && <div className="small text-danger" role="alert">{loiKhach}</div>}
+                </fieldset>
 
-                <div className="pos-payment-submit">
+                <div className="pos-section-gap mt-2">
+                  <button
+                    type="button"
+                    className="btn btn-light border w-100 d-flex justify-content-between align-items-center text-start py-1"
+                    aria-expanded={moUuDai}
+                    aria-controls="pos-uu-dai"
+                    disabled={khoaGio}
+                    onClick={() => setMoUuDai((cu) => !cu)}
+                  >
+                    <span className="small fw-semibold">
+                      Khuyến mãi & điểm thành viên
+                    </span>
+                    <span className="small text-primary">
+                      {moUuDai
+                        ? 'Thu gọn'
+                        : !diemHopLe || !khuyenMaiHopLe
+                          ? 'Kiểm tra'
+                          : khuyenMaiChon || diemSuDung > 0
+                            ? 'Đang áp dụng'
+                            : 'Mở'}
+                    </span>
+                  </button>
+
+                  <div
+                    id="pos-uu-dai"
+                    hidden={!moUuDai}
+                    className="border rounded-3 p-2 mt-2"
+                  >
+                    <div className="row g-2 align-items-end">
+                      <div className="col-12 col-md-7">
+                        <label className="form-label small mb-1">
+                          Chương trình khuyến mãi tốt nhất
+                        </label>
+                        <div className="form-control form-control-sm bg-light d-flex align-items-center">
+                          {khuyenMaiChon
+                            ? `${khuyenMaiChon.tenChuongTrinh} · ${khuyenMaiChon.loaiGiamGia === 'PHAN_TRAM' ? `${khuyenMaiChon.giaTriGiam}%` : tienViet.format(khuyenMaiChon.giaTriGiam)}`
+                            : daTaiKhuyenMai ? 'Không có chương trình phù hợp' : 'Đang tải khuyến mãi…'}
+                        </div>
+                      </div>
+
+                      <div className="col-12 col-md-5">
+                        <label htmlFor="pos-diem-su-dung" className="form-label small mb-1">
+                          Điểm muốn dùng
+                        </label>
+                        <input
+                          id="pos-diem-su-dung"
+                          type="number"
+                          className="form-control form-control-sm"
+                          min="0"
+                          step="1"
+                          max={khachHang?.diemHienCo ?? 0}
+                          disabled={!khachHang}
+                          value={soDiemSuDung}
+                          onChange={(e) => {
+                            setSoDiemSuDung(e.target.value)
+                            setLoiThanhToan('')
+                          }}
+                        />
+                      </div>
+                    </div>
+
+                    {khuyenMaiChon && (
+                      <div className="small text-secondary mt-1">
+                        {khuyenMaiChon.hoaDonToiThieu !== null && (
+                          <span>
+                            Đơn tối thiểu {tienViet.format(khuyenMaiChon.hoaDonToiThieu)}
+                          </span>
+                        )}
+                        {khuyenMaiChon.giamToiDa !== null && (
+                          <span>
+                            {khuyenMaiChon.hoaDonToiThieu !== null ? ' · ' : ''}
+                            Giảm tối đa {tienViet.format(khuyenMaiChon.giamToiDa)}
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    {!khuyenMaiHopLe && (
+                      <div className="small text-danger mt-1">
+                        Hóa đơn chưa đạt mức tối thiểu của chương trình khuyến mãi.
+                      </div>
+                    )}
+                    {!diemHopLe && (
+                      <div className="small text-danger mt-1">
+                        Số điểm sử dụng không hợp lệ hoặc vượt quá số điểm hiện có.
+                      </div>
+                    )}
+                    {loiKhuyenMai && (
+                      <div className="small text-danger mt-1" role="alert">
+                        {loiKhuyenMai}
+                      </div>
+                    )}
+                    <div className="small text-secondary mt-1">
+                      1 điểm = 100 VNĐ · Giảm từ điểm: {tienViet.format(giamDiemApDungTheoXu / 100)}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="border rounded-3 p-2 mt-2 pos-summary">
+                  <div className="d-flex justify-content-between">
+                    <span>Tổng tiền hàng</span>
+                    <strong>{tienViet.format(tongTheoXu / 100)}</strong>
+                  </div>
+                  {giamKhuyenMaiTheoXu > 0 && (
+                    <div className="d-flex justify-content-between text-secondary mt-1">
+                      <span>Giảm khuyến mãi</span>
+                      <span>-{tienViet.format(giamKhuyenMaiTheoXu / 100)}</span>
+                    </div>
+                  )}
+                  {giamDiemApDungTheoXu > 0 && (
+                    <div className="d-flex justify-content-between text-secondary mt-1">
+                      <span>Giảm từ điểm</span>
+                      <span>-{tienViet.format(giamDiemApDungTheoXu / 100)}</span>
+                    </div>
+                  )}
+                </div>
+
+
+                </div>
+                <div className="pos-payment-submit border-top">
+                  <div className="d-flex flex-wrap justify-content-between align-items-center gap-1 mb-2">
+                    <strong>Khách thanh toán</strong>
+                    <strong className="text-primary fs-4">{tienViet.format(tongThanhToanTheoXu / 100)}</strong>
+                  </div>
+                  {loiThanhToan && (
+                    <div role="alert" className="alert alert-danger small mb-2 py-2 pos-payment-error">
+                      {loiThanhToan}
+                    </div>
+                  )}
                   <button
                     type="button"
                     className="btn btn-primary fw-semibold w-100"
@@ -1539,6 +1664,7 @@ export default function BanHangPage() {
                     disabled={
                       dangThuTien ||
                       dangTra ||
+                      dangThemKhach || moThemKhach ||
                       (
                         !choKiemTra &&
                         (
@@ -1566,6 +1692,19 @@ export default function BanHangPage() {
           </aside>
         </div>
       </div>
+
+      {moThemKhach && createPortal(
+        <div className="position-fixed top-0 start-0 w-100 h-100 bg-dark bg-opacity-50 d-flex align-items-center justify-content-center p-3" style={{zIndex: 1080}}>
+          <form onSubmit={luuKhachMoi} className="bg-white rounded-3 shadow p-3 w-100" style={{maxWidth: 450}} role="dialog" aria-modal="true" aria-labelledby="pos-them-khach">
+            <h2 id="pos-them-khach" className="h5 fw-semibold mb-3">Đăng ký khách hàng thành viên</h2>
+            <label className="form-label" htmlFor="pos-ten-moi">Họ tên</label>
+            <input id="pos-ten-moi" className="form-control mb-3" value={tenKhachMoi} onChange={e=>setTenKhachMoi(e.target.value)} required maxLength={255} disabled={dangThemKhach}/>
+            <label className="form-label" htmlFor="pos-sdt-moi">Số điện thoại</label>
+            <input id="pos-sdt-moi" type="tel" autoComplete="off" className="form-control" value={sdtKhachMoi} onChange={e=>setSdtKhachMoi(e.target.value)} required maxLength={21} disabled={dangThemKhach}/>
+            {loiThemKhach && <div className="text-danger small mt-2" role="alert">{loiThemKhach}</div>}
+            <div className="d-flex justify-content-end gap-2 mt-3"><button type="button" className="btn btn-outline-secondary" disabled={dangThemKhach} onClick={()=>setMoThemKhach(false)}>Hủy</button><button className="btn btn-primary" disabled={dangThemKhach}>{dangThemKhach?'Đang lưu…':'Tạo và sử dụng'}</button></div>
+          </form>
+        </div>, document.body)}
 
       {moBienLai && bienLai && (
         <CuaSoBienLai
