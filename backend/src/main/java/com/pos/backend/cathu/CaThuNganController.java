@@ -150,7 +150,11 @@ public class CaThuNganController {
                 JOIN chi_nhanh cn ON cn.id=ca.id_chi_nhanh
                 LEFT JOIN phan_cong_ca pcc ON pcc.id_ca_lam_viec=ca.id AND pcc.la_thu_ngan_chinh=1
                 LEFT JOIN tai_khoan tkc ON tkc.id=pcc.id_tai_khoan
-                LEFT JOIN phien_thu_ngan p ON p.id_ca_lam_viec=ca.id
+                LEFT JOIN phien_thu_ngan p ON p.id=(
+                    SELECT MAX(p2.id) FROM phien_thu_ngan p2
+                    JOIN phan_cong_ca pc2 ON pc2.id=p2.id_phan_cong_ca
+                    WHERE pc2.id_ca_lam_viec=ca.id
+                )
                 LEFT JOIN cham_cong_ca cc ON cc.id_phan_cong_ca=pc.id
                 WHERE pc.id_tai_khoan=? AND pc.nhiem_vu='THU_NGAN'
                   AND ca.id_chi_nhanh=? AND cn.trang_thai='HOAT_DONG'
@@ -194,17 +198,31 @@ public class CaThuNganController {
         kiemTraQr(tk,request.maQr());
         if(timPhienDangMo(tk.id(),true)!=null) throw loiTrung("Bạn đang trong một ca bán hàng.");
         PhanCong pc=docPhanCongTrongGio(request.idPhanCongCa(),tk);
-        List<Long> ds=jdbc.query("SELECT id FROM phien_thu_ngan WHERE id_ca_lam_viec=? FOR UPDATE",
+        List<Long> ds=jdbc.query("""
+                SELECT p.id FROM phien_thu_ngan p
+                JOIN phan_cong_ca pc_phien ON pc_phien.id=p.id_phan_cong_ca
+                WHERE pc_phien.id_ca_lam_viec=?
+                ORDER BY p.id FOR UPDATE
+                """,
                 (rs,i)->rs.getLong(1),pc.idCaLamViec());
+        if(ds.size()>1) throw loiTrung("Ca có nhiều phiên cũ, cần cửa hàng trưởng kiểm tra.");
         Long idPhien;
         if("MO_PHIEN".equals(request.hanhDong())) {
             if(!pc.chinh()) throw loiCam("Chỉ thu ngân chính được mở phiên.");
             if(!ds.isEmpty()) throw loiTrung("Ca đã có phiên. Không được mở thêm hoặc mở lại.");
             if(!tienHopLe(request.tienDauCa())) throw loiNhap("Tiền đầu ca không hợp lệ.");
-            jdbc.update("""
-                    INSERT INTO phien_thu_ngan(id_phan_cong_ca,id_ca_lam_viec,thoi_gian_mo,tien_dau_ca,trang_thai)
-                    VALUES(?,?,NOW(),?,'DANG_MO')
-                    """,pc.id(),pc.idCaLamViec(),request.tienDauCa());
+            // Schema mới có khóa ghép ca; schema cũ xác định ca qua phân công.
+            if(coCotIdCa("phien_thu_ngan")) {
+                jdbc.update("""
+                        INSERT INTO phien_thu_ngan(id_phan_cong_ca,id_ca_lam_viec,thoi_gian_mo,tien_dau_ca,trang_thai)
+                        VALUES(?,?,NOW(),?,'DANG_MO')
+                        """,pc.id(),pc.idCaLamViec(),request.tienDauCa());
+            } else {
+                jdbc.update("""
+                        INSERT INTO phien_thu_ngan(id_phan_cong_ca,thoi_gian_mo,tien_dau_ca,trang_thai)
+                        VALUES(?,NOW(),?,'DANG_MO')
+                        """,pc.id(),request.tienDauCa());
+            }
             idPhien=jdbc.queryForObject("SELECT LAST_INSERT_ID()",Long.class);
             jdbc.update("UPDATE ca_lam_viec SET trang_thai='DANG_DIEN_RA' WHERE id=?",pc.idCaLamViec());
         } else if("VAO_CA".equals(request.hanhDong())) {
@@ -216,11 +234,27 @@ public class CaThuNganController {
         } else throw loiNhap("Hành động không hợp lệ.");
         Integer n=jdbc.queryForObject("SELECT COUNT(*) FROM cham_cong_ca WHERE id_phan_cong_ca=?",Integer.class,pc.id());
         if(n!=null && n>0) throw loiTrung("Bạn đã vào/ra ca này. Không thể vào lại.");
-        jdbc.update("""
-                INSERT INTO cham_cong_ca(id_phan_cong_ca,id_ca_lam_viec,id_phien_thu_ngan,thoi_gian_vao)
-                VALUES(?,?,?,NOW())
-                """,pc.id(),pc.idCaLamViec(),idPhien);
+        if(coCotIdCa("cham_cong_ca")) {
+            jdbc.update("""
+                    INSERT INTO cham_cong_ca(id_phan_cong_ca,id_ca_lam_viec,id_phien_thu_ngan,thoi_gian_vao)
+                    VALUES(?,?,?,NOW())
+                    """,pc.id(),pc.idCaLamViec(),idPhien);
+        } else {
+            jdbc.update("""
+                    INSERT INTO cham_cong_ca(id_phan_cong_ca,id_phien_thu_ngan,thoi_gian_vao)
+                    VALUES(?,?,NOW())
+                    """,pc.id(),idPhien);
+        }
         return docPhien(idPhien);
+    }
+
+    // Chỉ dùng khi tạo bản ghi, để không bắt buộc thay đổi schema đang chạy.
+    private boolean coCotIdCa(String bang) {
+        Integer n=jdbc.queryForObject("""
+                SELECT COUNT(*) FROM information_schema.COLUMNS
+                WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? AND COLUMN_NAME='id_ca_lam_viec'
+                """,Integer.class,bang);
+        return n!=null && n>0;
     }
 
     private void kiemTraQr(TaiKhoan tk,String qr) {
@@ -323,7 +357,7 @@ public class CaThuNganController {
         }
 
         jdbc.update("UPDATE cham_cong_ca SET thoi_gian_ra=NOW() WHERE id_phien_thu_ngan=? AND thoi_gian_ra IS NULL",idPhien);
-        jdbc.update("UPDATE ca_lam_viec c JOIN phien_thu_ngan p ON p.id_ca_lam_viec=c.id SET c.trang_thai='KET_THUC' WHERE p.id=?",idPhien);
+        jdbc.update("UPDATE ca_lam_viec c JOIN phan_cong_ca pc_phien ON pc_phien.id_ca_lam_viec=c.id JOIN phien_thu_ngan p ON p.id_phan_cong_ca=pc_phien.id SET c.trang_thai='KET_THUC' WHERE p.id=?",idPhien);
         return docPhien(idPhien);
     }
 
@@ -404,7 +438,8 @@ public class CaThuNganController {
                     COALESCE(SUM(CASE WHEN t.phuong_thuc='QR' THEN t.so_tien_thanh_toan ELSE 0 END),0) AS qr,
                     COALESCE(SUM(t.so_tien_thanh_toan),0) AS doanh_thu
                 FROM phien_thu_ngan p
-                JOIN phan_cong_ca pc ON pc.id_ca_lam_viec=p.id_ca_lam_viec AND pc.nhiem_vu='THU_NGAN'
+                JOIN phan_cong_ca pc_phien ON pc_phien.id=p.id_phan_cong_ca
+                JOIN phan_cong_ca pc ON pc.id_ca_lam_viec=pc_phien.id_ca_lam_viec AND pc.nhiem_vu='THU_NGAN'
                 JOIN tai_khoan nv ON nv.id=pc.id_tai_khoan
                 LEFT JOIN hoa_don h ON h.id_phien_thu_ngan=p.id AND h.id_thu_ngan=pc.id_tai_khoan
                     AND h.trang_thai='DA_THANH_TOAN'
@@ -588,7 +623,8 @@ public class CaThuNganController {
                 JOIN cham_cong_ca cc ON cc.id_phien_thu_ngan=p.id
                 JOIN phan_cong_ca pc ON pc.id=cc.id_phan_cong_ca
                 JOIN tai_khoan tk ON tk.id=pc.id_tai_khoan
-                JOIN ca_lam_viec ca ON ca.id=p.id_ca_lam_viec
+                JOIN phan_cong_ca pc_phien ON pc_phien.id=p.id_phan_cong_ca AND pc_phien.id_ca_lam_viec=pc.id_ca_lam_viec
+                JOIN ca_lam_viec ca ON ca.id=pc_phien.id_ca_lam_viec
                 JOIN chi_nhanh cn ON cn.id=ca.id_chi_nhanh
                 WHERE pc.id_tai_khoan=? AND cc.thoi_gian_ra IS NULL
                   AND tk.id_chi_nhanh=ca.id_chi_nhanh AND cn.trang_thai='HOAT_DONG'

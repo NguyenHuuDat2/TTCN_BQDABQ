@@ -1,4 +1,8 @@
 
+SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
+SET collation_connection = utf8mb4_unicode_ci;
+
+
 -- 1. Cấu trúc CSDL
 CREATE TABLE vai_tro (
     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -1793,3 +1797,398 @@ VALUES
     (@admin, 'Cập nhật điều chuyển', 'DEMO-DC017: CHO_DUYET.', 'DIEU_CHUYEN', 'phieu_dieu_chuyen', @dc_17, '2026-12-14 08:00:00');
 
 COMMIT;
+
+
+SET @mbc_has_phien_ca = EXISTS (
+    SELECT 1 FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='phien_thu_ngan' AND COLUMN_NAME='id_ca_lam_viec'
+);
+SET @mbc_has_cc_ca = EXISTS (
+    SELECT 1 FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='cham_cong_ca' AND COLUMN_NAME='id_ca_lam_viec'
+);
+SELECT DATABASE() AS database_dang_dung,
+       @mbc_has_phien_ca AS phien_co_id_ca_lam_viec,
+       @mbc_has_cc_ca AS cham_cong_co_id_ca_lam_viec;
+
+START TRANSACTION;
+
+DROP TEMPORARY TABLE IF EXISTS mbc_lich, mbc_nv, mbc_nv_phu, mbc_cn, mbc_sp,
+    mbc_ca, mbc_so, mbc_hd, mbc_ct, mbc_tong, mbc_hoa_don, mbc_diem, mbc_phien_tien, mbc_phien_ghi;
+
+CREATE TEMPORARY TABLE mbc_lich (
+    stt INT NOT NULL PRIMARY KEY,
+    ngay DATE NOT NULL,
+    slot INT NOT NULL,
+    loai VARCHAR(20) NOT NULL,
+    ten VARCHAR(100) NOT NULL,
+    bat_dau DATETIME NOT NULL,
+    ket_thuc DATETIME NOT NULL,
+    so_don INT NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT INTO mbc_lich (stt,ngay,slot,loai,ten,bat_dau,ket_thuc,so_don) VALUES
+    (1,'2026-11-14',1,'SANG','Ca sáng [MBC261217]','2026-11-14 06:00:00','2026-11-14 14:00:00',10),
+    (2,'2026-11-14',2,'CHIEU','Ca chiều [MBC261217]','2026-11-14 14:00:00','2026-11-14 18:00:00',12),
+    (3,'2026-11-14',3,'TOI','Ca tối [MBC261217]','2026-11-14 18:00:00','2026-11-14 22:00:00',14),
+    (4,'2026-11-15',1,'SANG','Ca sáng [MBC261217]','2026-11-15 06:00:00','2026-11-15 14:00:00',13),
+    (5,'2026-11-15',2,'CHIEU','Ca chiều [MBC261217]','2026-11-15 14:00:00','2026-11-15 18:00:00',8),
+    (6,'2026-11-15',3,'TOI','Ca tối [MBC261217]','2026-11-15 18:00:00','2026-11-15 22:00:00',10),
+    (7,'2026-11-16',1,'SANG','Ca sáng [MBC261217]','2026-11-16 06:00:00','2026-11-16 14:00:00',6),
+    (8,'2026-11-16',2,'CHIEU','Ca chiều [MBC261217]','2026-11-16 14:00:00','2026-11-16 18:00:00',8),
+    (9,'2026-11-16',3,'TOI','Ca tối [MBC261217]','2026-11-16 18:00:00','2026-11-16 22:00:00',10),
+    (10,'2026-11-17',1,'SANG','Ca sáng [MBC261217]','2026-11-17 06:00:00','2026-11-17 14:00:00',9),
+    (11,'2026-11-17',2,'CHIEU','Ca chiều [MBC261217]','2026-11-17 14:00:00','2026-11-17 18:00:00',11),
+    (12,'2026-11-17',3,'TOI','Ca tối [MBC261217]','2026-11-17 18:00:00','2026-11-17 22:00:00',6),
+    (13,'2026-11-18',1,'SANG','Ca sáng [MBC261217]','2026-11-18 06:00:00','2026-11-18 14:00:00',5),
+    (14,'2026-11-18',2,'CHIEU','Ca chiều [MBC261217]','2026-11-18 14:00:00','2026-11-18 18:00:00',7),
+    (15,'2026-11-18',3,'TOI','Ca tối [MBC261217]','2026-11-18 18:00:00','2026-11-18 22:00:00',9),
+    (16,'2026-11-19',1,'SANG','Ca sáng [MBC261217]','2026-11-19 06:00:00','2026-11-19 14:00:00',8),
+    (17,'2026-11-19',2,'CHIEU','Ca chiều [MBC261217]','2026-11-19 14:00:00','2026-11-19 18:00:00',10),
+    (18,'2026-11-19',3,'TOI','Ca tối [MBC261217]','2026-11-19 18:00:00','2026-11-19 22:00:00',5),
+    (19,'2026-11-20',1,'SANG','Ca sáng [MBC261217]','2026-11-20 06:00:00','2026-11-20 14:00:00',11),
+    (20,'2026-11-20',2,'CHIEU','Ca chiều [MBC261217]','2026-11-20 14:00:00','2026-11-20 18:00:00',6),
+    (21,'2026-11-20',3,'TOI','Ca tối [MBC261217]','2026-11-20 18:00:00','2026-11-20 22:00:00',8),
+    (22,'2026-11-21',1,'SANG','Ca sáng [MBC261217]','2026-11-21 06:00:00','2026-11-21 14:00:00',10),
+    (23,'2026-11-21',2,'CHIEU','Ca chiều [MBC261217]','2026-11-21 14:00:00','2026-11-21 18:00:00',12),
+    (24,'2026-11-21',3,'TOI','Ca tối [MBC261217]','2026-11-21 18:00:00','2026-11-21 22:00:00',14),
+    (25,'2026-11-22',1,'SANG','Ca sáng [MBC261217]','2026-11-22 06:00:00','2026-11-22 14:00:00',13),
+    (26,'2026-11-22',2,'CHIEU','Ca chiều [MBC261217]','2026-11-22 14:00:00','2026-11-22 18:00:00',8),
+    (27,'2026-11-22',3,'TOI','Ca tối [MBC261217]','2026-11-22 18:00:00','2026-11-22 22:00:00',10),
+    (28,'2026-11-23',1,'SANG','Ca sáng [MBC261217]','2026-11-23 06:00:00','2026-11-23 14:00:00',6),
+    (29,'2026-11-23',2,'CHIEU','Ca chiều [MBC261217]','2026-11-23 14:00:00','2026-11-23 18:00:00',8),
+    (30,'2026-11-23',3,'TOI','Ca tối [MBC261217]','2026-11-23 18:00:00','2026-11-23 22:00:00',10),
+    (31,'2026-11-24',1,'SANG','Ca sáng [MBC261217]','2026-11-24 06:00:00','2026-11-24 14:00:00',9),
+    (32,'2026-11-24',2,'CHIEU','Ca chiều [MBC261217]','2026-11-24 14:00:00','2026-11-24 18:00:00',11),
+    (33,'2026-11-24',3,'TOI','Ca tối [MBC261217]','2026-11-24 18:00:00','2026-11-24 22:00:00',6),
+    (34,'2026-11-25',1,'SANG','Ca sáng [MBC261217]','2026-11-25 06:00:00','2026-11-25 14:00:00',5),
+    (35,'2026-11-25',2,'CHIEU','Ca chiều [MBC261217]','2026-11-25 14:00:00','2026-11-25 18:00:00',7),
+    (36,'2026-11-25',3,'TOI','Ca tối [MBC261217]','2026-11-25 18:00:00','2026-11-25 22:00:00',9),
+    (37,'2026-11-26',1,'SANG','Ca sáng [MBC261217]','2026-11-26 06:00:00','2026-11-26 14:00:00',8),
+    (38,'2026-11-26',2,'CHIEU','Ca chiều [MBC261217]','2026-11-26 14:00:00','2026-11-26 18:00:00',10),
+    (39,'2026-11-26',3,'TOI','Ca tối [MBC261217]','2026-11-26 18:00:00','2026-11-26 22:00:00',5),
+    (40,'2026-11-27',1,'SANG','Ca sáng [MBC261217]','2026-11-27 06:00:00','2026-11-27 14:00:00',11),
+    (41,'2026-11-27',2,'CHIEU','Ca chiều [MBC261217]','2026-11-27 14:00:00','2026-11-27 18:00:00',6),
+    (42,'2026-11-27',3,'TOI','Ca tối [MBC261217]','2026-11-27 18:00:00','2026-11-27 22:00:00',8),
+    (43,'2026-11-28',1,'SANG','Ca sáng [MBC261217]','2026-11-28 06:00:00','2026-11-28 14:00:00',10),
+    (44,'2026-11-28',2,'CHIEU','Ca chiều [MBC261217]','2026-11-28 14:00:00','2026-11-28 18:00:00',12),
+    (45,'2026-11-28',3,'TOI','Ca tối [MBC261217]','2026-11-28 18:00:00','2026-11-28 22:00:00',14),
+    (46,'2026-11-29',1,'SANG','Ca sáng [MBC261217]','2026-11-29 06:00:00','2026-11-29 14:00:00',13),
+    (47,'2026-11-29',2,'CHIEU','Ca chiều [MBC261217]','2026-11-29 14:00:00','2026-11-29 18:00:00',8),
+    (48,'2026-11-29',3,'TOI','Ca tối [MBC261217]','2026-11-29 18:00:00','2026-11-29 22:00:00',10),
+    (49,'2026-11-30',1,'SANG','Ca sáng [MBC261217]','2026-11-30 06:00:00','2026-11-30 14:00:00',6),
+    (50,'2026-11-30',2,'CHIEU','Ca chiều [MBC261217]','2026-11-30 14:00:00','2026-11-30 18:00:00',8),
+    (51,'2026-11-30',3,'TOI','Ca tối [MBC261217]','2026-11-30 18:00:00','2026-11-30 22:00:00',10),
+    (52,'2026-12-01',1,'SANG','Ca sáng [MBC261217]','2026-12-01 06:00:00','2026-12-01 14:00:00',9),
+    (53,'2026-12-01',2,'CHIEU','Ca chiều [MBC261217]','2026-12-01 14:00:00','2026-12-01 18:00:00',11),
+    (54,'2026-12-01',3,'TOI','Ca tối [MBC261217]','2026-12-01 18:00:00','2026-12-01 22:00:00',6),
+    (55,'2026-12-02',1,'SANG','Ca sáng [MBC261217]','2026-12-02 06:00:00','2026-12-02 14:00:00',5),
+    (56,'2026-12-02',2,'CHIEU','Ca chiều [MBC261217]','2026-12-02 14:00:00','2026-12-02 18:00:00',7),
+    (57,'2026-12-02',3,'TOI','Ca tối [MBC261217]','2026-12-02 18:00:00','2026-12-02 22:00:00',9),
+    (58,'2026-12-03',1,'SANG','Ca sáng [MBC261217]','2026-12-03 06:00:00','2026-12-03 14:00:00',8),
+    (59,'2026-12-03',2,'CHIEU','Ca chiều [MBC261217]','2026-12-03 14:00:00','2026-12-03 18:00:00',10),
+    (60,'2026-12-03',3,'TOI','Ca tối [MBC261217]','2026-12-03 18:00:00','2026-12-03 22:00:00',5),
+    (61,'2026-12-04',1,'SANG','Ca sáng [MBC261217]','2026-12-04 06:00:00','2026-12-04 14:00:00',11),
+    (62,'2026-12-04',2,'CHIEU','Ca chiều [MBC261217]','2026-12-04 14:00:00','2026-12-04 18:00:00',6),
+    (63,'2026-12-04',3,'TOI','Ca tối [MBC261217]','2026-12-04 18:00:00','2026-12-04 22:00:00',8),
+    (64,'2026-12-05',1,'SANG','Ca sáng [MBC261217]','2026-12-05 06:00:00','2026-12-05 14:00:00',10),
+    (65,'2026-12-05',2,'CHIEU','Ca chiều [MBC261217]','2026-12-05 14:00:00','2026-12-05 18:00:00',12),
+    (66,'2026-12-05',3,'TOI','Ca tối [MBC261217]','2026-12-05 18:00:00','2026-12-05 22:00:00',14),
+    (67,'2026-12-06',1,'SANG','Ca sáng [MBC261217]','2026-12-06 06:00:00','2026-12-06 14:00:00',13),
+    (68,'2026-12-06',2,'CHIEU','Ca chiều [MBC261217]','2026-12-06 14:00:00','2026-12-06 18:00:00',8),
+    (69,'2026-12-06',3,'TOI','Ca tối [MBC261217]','2026-12-06 18:00:00','2026-12-06 22:00:00',10),
+    (70,'2026-12-07',1,'SANG','Ca sáng [MBC261217]','2026-12-07 06:00:00','2026-12-07 14:00:00',6),
+    (71,'2026-12-07',2,'CHIEU','Ca chiều [MBC261217]','2026-12-07 14:00:00','2026-12-07 18:00:00',8),
+    (72,'2026-12-07',3,'TOI','Ca tối [MBC261217]','2026-12-07 18:00:00','2026-12-07 22:00:00',10),
+    (73,'2026-12-08',1,'SANG','Ca sáng [MBC261217]','2026-12-08 06:00:00','2026-12-08 14:00:00',9),
+    (74,'2026-12-08',2,'CHIEU','Ca chiều [MBC261217]','2026-12-08 14:00:00','2026-12-08 18:00:00',11),
+    (75,'2026-12-08',3,'TOI','Ca tối [MBC261217]','2026-12-08 18:00:00','2026-12-08 22:00:00',6),
+    (76,'2026-12-09',1,'SANG','Ca sáng [MBC261217]','2026-12-09 06:00:00','2026-12-09 14:00:00',5),
+    (77,'2026-12-09',2,'CHIEU','Ca chiều [MBC261217]','2026-12-09 14:00:00','2026-12-09 18:00:00',7),
+    (78,'2026-12-09',3,'TOI','Ca tối [MBC261217]','2026-12-09 18:00:00','2026-12-09 22:00:00',9),
+    (79,'2026-12-10',1,'SANG','Ca sáng [MBC261217]','2026-12-10 06:00:00','2026-12-10 14:00:00',8),
+    (80,'2026-12-10',2,'CHIEU','Ca chiều [MBC261217]','2026-12-10 14:00:00','2026-12-10 18:00:00',10),
+    (81,'2026-12-10',3,'TOI','Ca tối [MBC261217]','2026-12-10 18:00:00','2026-12-10 22:00:00',5),
+    (82,'2026-12-11',1,'SANG','Ca sáng [MBC261217]','2026-12-11 06:00:00','2026-12-11 14:00:00',11),
+    (83,'2026-12-11',2,'CHIEU','Ca chiều [MBC261217]','2026-12-11 14:00:00','2026-12-11 18:00:00',6),
+    (84,'2026-12-11',3,'TOI','Ca tối [MBC261217]','2026-12-11 18:00:00','2026-12-11 22:00:00',8),
+    (85,'2026-12-12',1,'SANG','Ca sáng [MBC261217]','2026-12-12 06:00:00','2026-12-12 14:00:00',10),
+    (86,'2026-12-12',2,'CHIEU','Ca chiều [MBC261217]','2026-12-12 14:00:00','2026-12-12 18:00:00',12),
+    (87,'2026-12-12',3,'TOI','Ca tối [MBC261217]','2026-12-12 18:00:00','2026-12-12 22:00:00',14),
+    (88,'2026-12-13',1,'SANG','Ca sáng [MBC261217]','2026-12-13 06:00:00','2026-12-13 14:00:00',13),
+    (89,'2026-12-13',2,'CHIEU','Ca chiều [MBC261217]','2026-12-13 14:00:00','2026-12-13 18:00:00',8),
+    (90,'2026-12-13',3,'TOI','Ca tối [MBC261217]','2026-12-13 18:00:00','2026-12-13 22:00:00',10),
+    (91,'2026-12-14',1,'SANG','Ca sáng [MBC261217]','2026-12-14 06:00:00','2026-12-14 14:00:00',6),
+    (92,'2026-12-14',2,'CHIEU','Ca chiều [MBC261217]','2026-12-14 14:00:00','2026-12-14 18:00:00',8),
+    (93,'2026-12-14',3,'TOI','Ca tối [MBC261217]','2026-12-14 18:00:00','2026-12-14 22:00:00',10),
+    (94,'2026-12-15',1,'SANG','Ca sáng [MBC261217]','2026-12-15 06:00:00','2026-12-15 14:00:00',9),
+    (95,'2026-12-15',2,'CHIEU','Ca chiều [MBC261217]','2026-12-15 14:00:00','2026-12-15 18:00:00',11),
+    (96,'2026-12-15',3,'TOI','Ca tối [MBC261217]','2026-12-15 18:00:00','2026-12-15 22:00:00',6),
+    (97,'2026-12-16',1,'SANG','Ca sáng [MBC261217]','2026-12-16 06:00:00','2026-12-16 14:00:00',5),
+    (98,'2026-12-16',2,'CHIEU','Ca chiều [MBC261217]','2026-12-16 14:00:00','2026-12-16 18:00:00',7),
+    (99,'2026-12-16',3,'TOI','Ca tối [MBC261217]','2026-12-16 18:00:00','2026-12-16 22:00:00',9),
+    (100,'2026-12-17',4,'TU_DO','Ca tự do [MBC261217]','2026-12-17 04:30:00','2026-12-17 05:30:00',4);
+
+-- Dùng ID thực tế, tên đăng nhập và sản phẩm đang tồn tại; không gán ID cứng.
+CREATE TEMPORARY TABLE mbc_nv ENGINE=InnoDB AS
+SELECT tk.id AS id_nv, tk.id_chi_nhanh,
+       ROW_NUMBER() OVER(PARTITION BY tk.id_chi_nhanh ORDER BY tk.id) AS thu_tu,
+       COUNT(*) OVER(PARTITION BY tk.id_chi_nhanh) AS so_nv
+FROM tai_khoan tk
+JOIN vai_tro vt ON vt.id=tk.id_vai_tro
+JOIN chi_nhanh cn ON cn.id=tk.id_chi_nhanh
+WHERE vt.ma_vai_tro='CASHIER' AND vt.trang_thai='DANG_DUNG'
+  AND tk.trang_thai='HOAT_DONG' AND cn.trang_thai='HOAT_DONG'
+  AND cn.ma_chi_nhanh IN ('DEMO-a','DEMO-b');
+
+CREATE TEMPORARY TABLE mbc_nv_phu ENGINE=InnoDB AS SELECT * FROM mbc_nv;
+
+CREATE TEMPORARY TABLE mbc_cn ENGINE=InnoDB AS
+SELECT cn.id AS id_cn, MIN(tk.id) AS id_ql
+FROM chi_nhanh cn
+JOIN tai_khoan tk ON tk.id_chi_nhanh=cn.id
+JOIN vai_tro vt ON vt.id=tk.id_vai_tro
+WHERE cn.ma_chi_nhanh IN ('DEMO-a','DEMO-b') AND cn.trang_thai='HOAT_DONG'
+  AND tk.trang_thai='HOAT_DONG' AND vt.ma_vai_tro='MANAGER' AND vt.trang_thai='DANG_DUNG'
+GROUP BY cn.id;
+
+CREATE TEMPORARY TABLE mbc_sp ENGINE=InnoDB AS
+SELECT k.id AS id_kho, k.id_chi_nhanh AS id_cn, sp.id AS id_sp, sp.gia_ban AS gia,
+       ROW_NUMBER() OVER(PARTITION BY k.id_chi_nhanh ORDER BY sp.id) AS thu_tu,
+       COUNT(*) OVER(PARTITION BY k.id_chi_nhanh) AS so_sp
+FROM ton_kho k JOIN san_pham sp ON sp.id=k.id_san_pham
+JOIN mbc_cn c ON c.id_cn=k.id_chi_nhanh
+WHERE sp.trang_thai='DANG_DUNG' AND sp.gia_ban>0
+  AND sp.ma_san_pham IN ('DEMO-NUOC','DEMO-TRA','DEMO-BANH','DEMO-MI','DEMO-MILY');
+
+-- Không chồng giờ với ca có sẵn, không sửa các phiên đã được sử dụng.
+CREATE TEMPORARY TABLE mbc_ca ENGINE=InnoDB AS
+SELECT l.*, c.id_cn,c.id_ql, a.id_nv AS id_chinh,
+       CASE WHEN a.so_nv>1 THEN b.id_nv ELSE NULL END AS id_phu,
+       CAST(NULL AS UNSIGNED) AS id_ca,
+       CAST(NULL AS UNSIGNED) AS id_pc,
+       CAST(NULL AS UNSIGNED) AS id_phien
+FROM mbc_lich l
+CROSS JOIN mbc_cn c
+JOIN mbc_nv a ON a.id_chi_nhanh=c.id_cn AND a.thu_tu=MOD(l.stt+c.id_cn,a.so_nv)+1
+LEFT JOIN mbc_nv_phu b ON b.id_chi_nhanh=c.id_cn AND b.thu_tu=MOD(a.thu_tu,a.so_nv)+1
+WHERE EXISTS (SELECT 1 FROM mbc_sp sp WHERE sp.id_cn=c.id_cn)
+AND NOT EXISTS (
+    SELECT 1 FROM ca_lam_viec ca
+    WHERE ca.id_chi_nhanh=c.id_cn
+      AND ca.gio_bat_dau < l.ket_thuc AND ca.gio_ket_thuc > l.bat_dau
+)
+AND NOT EXISTS (
+    SELECT 1 FROM phien_thu_ngan p JOIN phan_cong_ca pc_phien ON pc_phien.id=p.id_phan_cong_ca
+    JOIN ca_lam_viec ca ON ca.id=pc_phien.id_ca_lam_viec
+    WHERE ca.id_chi_nhanh=c.id_cn AND p.thoi_gian_mo < l.ket_thuc
+      AND COALESCE(p.thoi_gian_dong, '9999-12-31 23:59:59') > l.bat_dau
+)
+AND NOT EXISTS (
+    SELECT 1 FROM hoa_don h
+    WHERE h.so_hoa_don COLLATE utf8mb4_unicode_ci=CONCAT('MBC261217-',c.id_cn,'-',DATE_FORMAT(l.ngay,'%Y%m%d'),'-',l.slot,'-01')
+);
+
+-- 1..14 hóa đơn cho mỗi ca; dao động theo ngày và cuối tuần.
+CREATE TEMPORARY TABLE mbc_so (n INT PRIMARY KEY) ENGINE=InnoDB;
+INSERT INTO mbc_so VALUES (1),(2),(3),(4),(5),(6),(7),(8),(9),(10),(11),(12),(13),(14);
+
+CREATE TEMPORARY TABLE mbc_hd ENGINE=InnoDB AS
+SELECT c.stt,c.id_cn,n.n AS thu_tu,
+       CONCAT('MBC261217-',c.id_cn,'-',DATE_FORMAT(c.ngay,'%Y%m%d'),'-',c.slot,'-',LPAD(n.n,2,'0')) AS so_hd,
+       CASE WHEN c.id_phu IS NOT NULL AND MOD(n.n,3)=0 THEN c.id_phu ELSE c.id_chinh END AS id_tn,
+       CASE WHEN MOD(c.stt+n.n+c.id_cn,10)<3 THEN 'QR' ELSE 'TIEN_MAT' END AS phuong_thuc,
+       TIMESTAMPADD(MINUTE,FLOOR(n.n*TIMESTAMPDIFF(MINUTE,c.bat_dau,c.ket_thuc)/(c.so_don+1)),c.bat_dau) AS tao_luc,
+       CAST(NULL AS UNSIGNED) AS id_kh,
+       CAST(NULL AS UNSIGNED) AS id_cs,
+       CAST(NULL AS UNSIGNED) AS id_hd
+FROM mbc_ca c JOIN mbc_so n ON n.n<=c.so_don;
+
+-- Một số hóa đơn gắn khách hàng demo, nếu khách đã đăng ký vào thời điểm bán.
+-- Không gán cho khách hàng thật. Điểm chỉ cộng nếu có chính sách áp dụng.
+UPDATE mbc_hd h
+JOIN khach_hang k ON k.so_dien_thoai=CONCAT('000000000',1+MOD(h.stt+h.thu_tu,3))
+    AND k.trang_thai='HOAT_DONG' AND k.ngay_dang_ky<=h.tao_luc
+SET h.id_kh=k.id
+WHERE MOD(h.stt+h.thu_tu,4)=0;
+
+UPDATE mbc_hd h
+SET h.id_cs=(
+    SELECT cs.id FROM chinh_sach_tich_diem cs
+    WHERE cs.thoi_gian_bat_dau<=h.tao_luc
+      AND (cs.thoi_gian_ket_thuc IS NULL OR cs.thoi_gian_ket_thuc>=h.tao_luc)
+      AND cs.trang_thai='HIEU_LUC' AND cs.so_tien_quy_doi>0 AND cs.so_diem_nhan>0
+    ORDER BY cs.thoi_gian_bat_dau DESC,cs.id DESC LIMIT 1
+)
+WHERE h.id_kh IS NOT NULL;
+
+-- 1-3 mặt hàng riêng biệt mỗi hóa đơn, số lượng 1-4, giá có tại danh mục.
+CREATE TEMPORARY TABLE mbc_ct ENGINE=InnoDB AS
+SELECT h.so_hd,h.stt,h.id_cn,h.id_tn,h.tao_luc,
+       sp.id_sp,sp.id_kho,sp.gia,
+       1+MOD(h.stt+h.thu_tu*3+sp.thu_tu+h.id_cn,4) AS sl
+FROM mbc_hd h
+JOIN mbc_sp sp ON sp.id_cn=h.id_cn
+WHERE MOD(sp.thu_tu-1+sp.so_sp-MOD(h.stt+h.thu_tu+h.id_cn,sp.so_sp),sp.so_sp)
+    < LEAST(sp.so_sp,1+MOD(h.stt+h.thu_tu,3));
+
+CREATE TEMPORARY TABLE mbc_tong ENGINE=InnoDB AS
+SELECT so_hd,SUM(sl*gia) AS tong FROM mbc_ct GROUP BY so_hd;
+
+CREATE TEMPORARY TABLE mbc_phien_tien ENGINE=InnoDB AS
+SELECT h.id_cn,h.stt,
+       SUM(CASE WHEN h.phuong_thuc='TIEN_MAT' THEN t.tong ELSE 0 END) AS tien_mat
+FROM mbc_hd h JOIN mbc_tong t ON t.so_hd COLLATE utf8mb4_unicode_ci=h.so_hd COLLATE utf8mb4_unicode_ci
+GROUP BY h.id_cn,h.stt;
+
+-- Tạo mỗi ca một phiên duy nhất, một thu ngân chính, một hỗ trợ nếu có.
+INSERT INTO ca_lam_viec(id_chi_nhanh,ngay_lam_viec,loai_ca,ten_ca,gio_bat_dau,gio_ket_thuc,trang_thai)
+SELECT id_cn,ngay,loai,ten,bat_dau,ket_thuc,'KET_THUC' FROM mbc_ca;
+
+UPDATE mbc_ca c JOIN ca_lam_viec ca
+ON ca.id_chi_nhanh=c.id_cn AND ca.ngay_lam_viec=c.ngay
+AND ca.ten_ca=c.ten AND ca.gio_bat_dau=c.bat_dau AND ca.gio_ket_thuc=c.ket_thuc
+SET c.id_ca=ca.id;
+
+INSERT INTO phan_cong_ca(id_ca_lam_viec,id_tai_khoan,nhiem_vu,la_thu_ngan_chinh,ghi_chu)
+SELECT id_ca,id_chinh,'THU_NGAN',1,'Dữ liệu mẫu báo cáo MBC261217' FROM mbc_ca;
+
+INSERT INTO phan_cong_ca(id_ca_lam_viec,id_tai_khoan,nhiem_vu,la_thu_ngan_chinh,ghi_chu)
+SELECT id_ca,id_phu,'THU_NGAN',0,'Dữ liệu mẫu hỗ trợ MBC261217' FROM mbc_ca WHERE id_phu IS NOT NULL;
+
+UPDATE mbc_ca c JOIN phan_cong_ca pc
+ON pc.id_ca_lam_viec=c.id_ca AND pc.id_tai_khoan=c.id_chinh
+SET c.id_pc=pc.id;
+
+-- Một số ca chờ đối soát; các ca còn lại đã đối soát.
+-- Có mẫu khớp, thiếu 2.000 và thừa 5.000; đúng công thức tiền đầu ca + tiền mặt.
+-- Tính đầy đủ số tiền và trạng thái trước, sau đó chèn theo cấu trúc thật.
+CREATE TEMPORARY TABLE mbc_phien_ghi ENGINE=InnoDB AS
+SELECT c.id_pc AS id_pc,c.id_ca AS id_ca,c.bat_dau AS mo,c.ket_thuc AS dong,
+       200000+MOD(c.stt+c.id_cn,2)*100000 AS dau_ca,
+       200000+MOD(c.stt+c.id_cn,2)*100000+t.tien_mat AS du_kien,
+       200000+MOD(c.stt+c.id_cn,2)*100000+t.tien_mat+
+           CASE WHEN MOD(c.stt+c.id_cn,11)=0 THEN -2000 WHEN MOD(c.stt+c.id_cn,17)=0 THEN 5000 ELSE 0 END AS thuc_te,
+       CASE WHEN MOD(c.stt+c.id_cn,11)=0 THEN -2000 WHEN MOD(c.stt+c.id_cn,17)=0 THEN 5000 ELSE 0 END AS chenh_lech,
+       CASE WHEN c.ngay>='2026-12-15' AND MOD(c.stt+c.id_cn,3)=0 THEN 'CHO_DOI_SOAT' ELSE 'DA_DOI_SOAT' END AS trang_thai,
+       CASE WHEN c.ngay>='2026-12-15' AND MOD(c.stt+c.id_cn,3)=0 THEN NULL ELSE c.id_ql END AS id_ql,
+       CASE WHEN c.ngay>='2026-12-15' AND MOD(c.stt+c.id_cn,3)=0 THEN NULL ELSE TIMESTAMPADD(MINUTE,5,c.ket_thuc) END AS doi_soat_luc
+FROM mbc_ca c JOIN mbc_phien_tien t ON t.stt=c.stt AND t.id_cn=c.id_cn;
+
+-- Schema đang chạy cũ: không tham chiếu cột id_ca_lam_viec của phiên.
+-- Schema trong file V1 gửi: có cột bắt buộc này, nên vẫn ghi đầy đủ.
+SET @mbc_sql = CONCAT(
+    'INSERT INTO phien_thu_ngan (id_phan_cong_ca,',
+    IF(@mbc_has_phien_ca,'id_ca_lam_viec,',''),
+    'thoi_gian_mo,thoi_gian_dong,tien_dau_ca,tien_du_kien_cuoi_ca,tien_thuc_te,tien_chenh_lech,trang_thai,id_nguoi_doi_soat,thoi_gian_doi_soat) ',
+    'SELECT id_pc,',
+    IF(@mbc_has_phien_ca,'id_ca,',''),
+    'mo,dong,dau_ca,du_kien,thuc_te,chenh_lech,trang_thai,id_ql,doi_soat_luc FROM mbc_phien_ghi'
+);
+PREPARE mbc_stmt FROM @mbc_sql;
+EXECUTE mbc_stmt;
+DEALLOCATE PREPARE mbc_stmt;
+
+-- Cả hai schema: phiên liên kết qua id_phan_cong_ca của thu ngân chính.
+UPDATE mbc_ca c JOIN phien_thu_ngan p ON p.id_phan_cong_ca=c.id_pc
+SET c.id_phien=p.id;
+
+-- Chấm công cũng tự kiểm tra xem có cột id_ca_lam_viec bắt buộc hay không.
+SET @mbc_sql = CONCAT(
+    'INSERT INTO cham_cong_ca(id_phan_cong_ca,',
+    IF(@mbc_has_cc_ca,'id_ca_lam_viec,',''),
+    'id_phien_thu_ngan,thoi_gian_vao,thoi_gian_ra) SELECT pc.id,',
+    IF(@mbc_has_cc_ca,'c.id_ca,',''),
+    'c.id_phien,c.bat_dau,c.ket_thuc FROM mbc_ca c JOIN phan_cong_ca pc ON pc.id_ca_lam_viec=c.id_ca'
+);
+PREPARE mbc_stmt FROM @mbc_sql;
+EXECUTE mbc_stmt;
+DEALLOCATE PREPARE mbc_stmt;
+
+-- Hóa đơn liên kết đúng phiên dùng chung và người trực tiếp lập.
+INSERT INTO hoa_don
+    (so_hoa_don,id_phien_thu_ngan,id_thu_ngan,id_khach_hang,id_chuong_trinh_khuyen_mai,
+     tong_tien_hang,tong_giam_gia,tien_phai_thanh_toan,trang_thai,ma_yeu_cau,thoi_gian_tao,thoi_gian_hoan_tat)
+SELECT h.so_hd,c.id_phien,h.id_tn,h.id_kh,NULL,t.tong,0,t.tong,
+       'DA_THANH_TOAN',CONCAT('REQ-',h.so_hd),h.tao_luc,TIMESTAMPADD(SECOND,30,h.tao_luc)
+FROM mbc_hd h JOIN mbc_ca c ON c.id_cn=h.id_cn AND c.stt=h.stt
+JOIN mbc_tong t ON t.so_hd COLLATE utf8mb4_unicode_ci=h.so_hd COLLATE utf8mb4_unicode_ci;
+
+UPDATE mbc_hd h JOIN hoa_don hd ON hd.so_hoa_don COLLATE utf8mb4_unicode_ci = h.so_hd COLLATE utf8mb4_unicode_ci SET h.id_hd=hd.id;
+
+INSERT INTO chi_tiet_hoa_don(id_hoa_don,id_san_pham,so_luong,don_gia,thanh_tien)
+SELECT h.id_hd,ct.id_sp,ct.sl,ct.gia,ct.sl*ct.gia
+FROM mbc_ct ct JOIN mbc_hd h ON h.so_hd COLLATE utf8mb4_unicode_ci=ct.so_hd COLLATE utf8mb4_unicode_ci;
+
+INSERT INTO thanh_toan(id_hoa_don,phuong_thuc,so_tien_thanh_toan,so_tien_khach_dua,
+    so_tien_tra_lai,noi_dung_chuyen_khoan,trang_thai,id_nguoi_xac_nhan,thoi_gian_xac_nhan)
+SELECT h.id_hd,h.phuong_thuc,t.tong,
+       CASE WHEN h.phuong_thuc='TIEN_MAT' THEN CEIL(t.tong/10000)*10000 ELSE t.tong END,
+       CASE WHEN h.phuong_thuc='TIEN_MAT' THEN CEIL(t.tong/10000)*10000-t.tong ELSE 0 END,
+       CASE WHEN h.phuong_thuc='QR' THEN CONCAT('MAU ',h.so_hd) ELSE NULL END,
+       'DA_XAC_NHAN',h.id_tn,TIMESTAMPADD(SECOND,30,h.tao_luc)
+FROM mbc_hd h JOIN mbc_tong t ON t.so_hd COLLATE utf8mb4_unicode_ci=h.so_hd COLLATE utf8mb4_unicode_ci;
+
+-- Cộng điểm mẫu cùng ledger, không động tới tài khoản khách thật.
+CREATE TEMPORARY TABLE mbc_diem ENGINE=InnoDB AS
+SELECT h.id_hd,h.id_kh,h.id_cs,TIMESTAMPADD(SECOND,30,h.tao_luc) AS tao_luc,
+       FLOOR(t.tong/cs.so_tien_quy_doi)*cs.so_diem_nhan AS diem
+FROM mbc_hd h JOIN mbc_tong t ON t.so_hd COLLATE utf8mb4_unicode_ci=h.so_hd COLLATE utf8mb4_unicode_ci
+JOIN chinh_sach_tich_diem cs ON cs.id=h.id_cs
+WHERE h.id_kh IS NOT NULL AND cs.so_tien_quy_doi>0 AND cs.so_diem_nhan>0;
+
+INSERT INTO lich_su_tich_diem
+    (id_khach_hang,id_hoa_don,id_chinh_sach_tich_diem,so_diem_cong,thoi_gian_tao,ghi_chu)
+SELECT id_kh,id_hd,id_cs,diem,tao_luc,'Tích điểm hóa đơn mẫu MBC261217'
+FROM mbc_diem WHERE diem>0;
+
+UPDATE khach_hang k
+JOIN (SELECT id_kh,SUM(diem) AS tong_diem FROM mbc_diem GROUP BY id_kh) d ON d.id_kh=k.id
+SET k.diem_hien_co=k.diem_hien_co+d.tong_diem;
+
+-- Ghi một lượt nhập bù mẫu trước các giao dịch của mỗi ca.
+-- Tổng NHAP_KHO + BAN_HANG của khối bổ sung = 0 trên từng sản phẩm/chi nhánh.
+INSERT INTO bien_dong_kho(id_ton_kho,loai_bien_dong,so_luong_thay_doi,ma_chung_tu,ly_do,id_nguoi_thuc_hien,thoi_gian_tao)
+SELECT ct.id_kho,'NHAP_KHO',SUM(ct.sl),
+       CONCAT('MBC-NK-',c.id_cn,'-',DATE_FORMAT(c.ngay,'%Y%m%d'),'-',c.slot),
+       'Nhập bù giả lập cho dữ liệu mẫu báo cáo; không đổi tồn thực tế',c.id_ql,c.bat_dau
+FROM mbc_ct ct JOIN mbc_ca c ON c.stt=ct.stt AND c.id_cn=ct.id_cn
+GROUP BY ct.id_kho,c.id_cn,c.ngay,c.slot,c.id_ql,c.bat_dau;
+
+INSERT INTO bien_dong_kho(id_ton_kho,loai_bien_dong,so_luong_thay_doi,ma_chung_tu,ly_do,id_nguoi_thuc_hien,thoi_gian_tao)
+SELECT id_kho,'BAN_HANG',-sl,so_hd,'Bán hàng mẫu MBC261217',id_tn,TIMESTAMPADD(SECOND,30,tao_luc)
+FROM mbc_ct;
+
+-- Kết quả của lần chạy (0 nếu đã nhập hết hoặc không có chi nhánh/ca phù hợp).
+SELECT COUNT(*) AS so_hoa_don_moi FROM mbc_hd;
+SELECT COUNT(*) AS so_phien_moi FROM mbc_ca;
+SELECT COALESCE(SUM(tong),0) AS doanh_so_mau_moi FROM mbc_tong;
+
+-- Kiểm tra cuối: 4 cột kiểm tra dưới đây đều phải bằng 0.
+SELECT COUNT(*) AS loi_lien_ket_phien
+FROM mbc_ca c LEFT JOIN phien_thu_ngan p ON p.id=c.id_phien
+WHERE p.id IS NULL OR p.id_phan_cong_ca<>c.id_pc;
+
+SELECT COUNT(*) AS loi_tien_hoa_don
+FROM mbc_hd m
+LEFT JOIN hoa_don h ON h.id=m.id_hd
+LEFT JOIN thanh_toan t ON t.id_hoa_don=h.id
+LEFT JOIN (SELECT id_hoa_don,SUM(thanh_tien) AS tong FROM chi_tiet_hoa_don GROUP BY id_hoa_don) x ON x.id_hoa_don=h.id
+WHERE h.id IS NULL OR t.id IS NULL OR x.tong IS NULL
+    OR h.tong_tien_hang<>x.tong OR h.tien_phai_thanh_toan<>t.so_tien_thanh_toan;
+
+SELECT COUNT(*) AS loi_kiem_dem_tien
+FROM mbc_ca c JOIN phien_thu_ngan p ON p.id=c.id_phien
+JOIN mbc_phien_tien t ON t.stt=c.stt AND t.id_cn=c.id_cn
+WHERE p.tien_du_kien_cuoi_ca<>p.tien_dau_ca+t.tien_mat
+    OR p.tien_thuc_te<>p.tien_du_kien_cuoi_ca+p.tien_chenh_lech;
+
+SELECT COUNT(*) AS loi_cham_cong
+FROM mbc_hd h JOIN mbc_ca c ON c.stt=h.stt AND c.id_cn=h.id_cn
+LEFT JOIN phan_cong_ca pc ON pc.id_ca_lam_viec=c.id_ca AND pc.id_tai_khoan=h.id_tn
+LEFT JOIN cham_cong_ca cc ON cc.id_phan_cong_ca=pc.id AND cc.id_phien_thu_ngan=c.id_phien
+WHERE cc.id IS NULL OR cc.thoi_gian_vao>h.tao_luc
+    OR cc.thoi_gian_ra IS NULL OR cc.thoi_gian_ra<TIMESTAMPADD(SECOND,30,h.tao_luc);
+
+DROP TEMPORARY TABLE IF EXISTS mbc_lich,mbc_nv,mbc_nv_phu,mbc_cn,mbc_sp,
+    mbc_ca,mbc_so,mbc_hd,mbc_ct,mbc_tong,mbc_hoa_don,mbc_diem,mbc_phien_tien,mbc_phien_ghi;

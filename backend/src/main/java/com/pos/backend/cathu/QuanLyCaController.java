@@ -91,7 +91,11 @@ public class QuanLyCaController {
                     rs.getObject("id_cc")!=null,rs.getBoolean("dang_mo"),rs.getBoolean("la_thu_ngan_chinh"),
                     rs.getObject("id_cc")==null?"CHUA_VAO":rs.getBoolean("dang_mo")?"DANG_LAM":"DA_RA",
                     rs.getString("tg_vao"),rs.getString("tg_ra"),rs.getString("ma_qr_nhan_vien")),ca.id());
-        String phien=jdbc.query("SELECT trang_thai FROM phien_thu_ngan WHERE id_ca_lam_viec=?",
+        String phien=jdbc.query("""
+                SELECT p.trang_thai FROM phien_thu_ngan p
+                JOIN phan_cong_ca pc ON pc.id=p.id_phan_cong_ca
+                WHERE pc.id_ca_lam_viec=? ORDER BY p.id DESC
+                """,
                 (rs,i)->rs.getString(1),ca.id()).stream().findFirst().orElse("CHUA_MO");
         boolean coPhien=!"CHUA_MO".equals(phien);
         boolean daDong=coPhien && !"DANG_MO".equals(phien);
@@ -105,7 +109,9 @@ public class QuanLyCaController {
 
     private int soPhienCa(long idCa) {
         Integer n=jdbc.queryForObject("""
-                SELECT COUNT(*) FROM phien_thu_ngan WHERE id_ca_lam_viec=?
+                SELECT COUNT(*) FROM phien_thu_ngan p
+                JOIN phan_cong_ca pc ON pc.id=p.id_phan_cong_ca
+                WHERE pc.id_ca_lam_viec=?
                 """,Integer.class,idCa);
         return n==null?0:n;
     }

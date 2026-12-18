@@ -255,7 +255,8 @@ public class ThanhToanController {
                 FROM phien_thu_ngan p
                 JOIN cham_cong_ca cc ON cc.id_phien_thu_ngan=p.id
                 JOIN phan_cong_ca pc ON pc.id=cc.id_phan_cong_ca
-                JOIN ca_lam_viec ca ON ca.id=p.id_ca_lam_viec
+                JOIN phan_cong_ca pc_phien ON pc_phien.id=p.id_phan_cong_ca AND pc_phien.id_ca_lam_viec=pc.id_ca_lam_viec
+                JOIN ca_lam_viec ca ON ca.id=pc_phien.id_ca_lam_viec
                 WHERE pc.id_tai_khoan = ? AND cc.thoi_gian_ra IS NULL
                   AND ca.id_chi_nhanh = ?
                   AND p.thoi_gian_dong IS NULL
@@ -743,6 +744,3 @@ public class ThanhToanController {
         return docBienLai(idHoaDon);
     }
 }
-
-
-

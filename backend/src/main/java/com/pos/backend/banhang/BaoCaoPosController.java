@@ -57,11 +57,13 @@ public class BaoCaoPosController {
     public record BaoCaoDoiSoat(DoiSoatTong tongHop,Trang<PhienDong> bang) {}
     public record BaoCaoKho(List<TonKhoDong> tonHienTai, List<BienDongDong> bienDong,List<DieuChuyenDong> dieuChuyen) {}
 
+    // Cả schema cũ và mới đều có đường dẫn phiên -> phân công -> ca làm việc.
     private static final String SALES = """
         FROM hoa_don h
         JOIN thanh_toan t ON t.id_hoa_don=h.id
         JOIN phien_thu_ngan p ON p.id=h.id_phien_thu_ngan
-        JOIN ca_lam_viec ca ON ca.id=p.id_ca_lam_viec
+        JOIN phan_cong_ca pc_phien ON pc_phien.id=p.id_phan_cong_ca
+        JOIN ca_lam_viec ca ON ca.id=pc_phien.id_ca_lam_viec
         JOIN chi_nhanh cn ON cn.id=ca.id_chi_nhanh
         JOIN tai_khoan nv ON nv.id=h.id_thu_ngan
         """;
@@ -201,7 +203,8 @@ public class BaoCaoPosController {
             SELECT COALESCE(SUM(CASE WHEN p.trang_thai='DANG_MO' THEN 1 ELSE 0 END),0),
             COALESCE(SUM(CASE WHEN p.trang_thai='CHO_DOI_SOAT' THEN 1 ELSE 0 END),0),
             COALESCE(SUM(CASE WHEN p.trang_thai='CHO_DOI_SOAT' AND COALESCE(p.tien_chenh_lech,0)<>0 THEN 1 ELSE 0 END),0)
-            FROM phien_thu_ngan p JOIN ca_lam_viec ca ON ca.id=p.id_ca_lam_viec
+            FROM phien_thu_ngan p JOIN phan_cong_ca pc_phien ON pc_phien.id=p.id_phan_cong_ca
+            JOIN ca_lam_viec ca ON ca.id=pc_phien.id_ca_lam_viec
             """+p.sql,(r,i)->new long[]{r.getLong(1),r.getLong(2),r.getLong(3)},p.params());
         long[] kho=jdbc.queryForObject("""
             SELECT COALESCE(SUM(CASE WHEN tk.so_luong_hien_co-tk.so_luong_da_giu>0 AND tk.nguong_canh_bao IS NOT NULL
@@ -225,7 +228,8 @@ public class BaoCaoPosController {
             SELECT p.id,COALESCE(ca.ten_ca,ca.loai_ca),cn.ten_chi_nhanh,cc.thoi_gian_vao,pc.la_thu_ngan_chinh
             FROM cham_cong_ca cc JOIN phan_cong_ca pc ON pc.id=cc.id_phan_cong_ca
             JOIN phien_thu_ngan p ON p.id=cc.id_phien_thu_ngan
-            JOIN ca_lam_viec ca ON ca.id=p.id_ca_lam_viec JOIN chi_nhanh cn ON cn.id=ca.id_chi_nhanh
+            JOIN phan_cong_ca pc_phien ON pc_phien.id=p.id_phan_cong_ca AND pc_phien.id_ca_lam_viec=pc.id_ca_lam_viec
+            JOIN ca_lam_viec ca ON ca.id=pc_phien.id_ca_lam_viec JOIN chi_nhanh cn ON cn.id=ca.id_chi_nhanh
             WHERE pc.id_tai_khoan=? AND cc.thoi_gian_ra IS NULL AND p.trang_thai='DANG_MO'
             AND ca.id_chi_nhanh=? AND cn.trang_thai='HOAT_DONG' ORDER BY cc.thoi_gian_vao DESC,p.id DESC LIMIT 1
             """,(r,i)->new Ca(r.getLong(1),r.getString(2),r.getString(3),r.getTimestamp(4).toLocalDateTime().toString(),r.getBoolean(5)),n.id(),n.idChiNhanh());
@@ -283,8 +287,9 @@ public class BaoCaoPosController {
         DK d=branch("ca.id_chi_nhanh",cn);time(d,"p.thoi_gian_dong",k);d.add("p.trang_thai IN ('CHO_DOI_SOAT','DA_DOI_SOAT')");
         if(trangThai!=null&&!trangThai.isBlank()){if(!List.of("CHO_DOI_SOAT","DA_DOI_SOAT").contains(trangThai))throw loi(HttpStatus.BAD_REQUEST,"Trạng thái không hợp lệ.");d.add("p.trang_thai=?",trangThai);}
         String from="""
-            FROM phien_thu_ngan p JOIN ca_lam_viec ca ON ca.id=p.id_ca_lam_viec
-            JOIN chi_nhanh cn ON cn.id=ca.id_chi_nhanh JOIN phan_cong_ca pc ON pc.id=p.id_phan_cong_ca
+            FROM phien_thu_ngan p JOIN phan_cong_ca pc ON pc.id=p.id_phan_cong_ca
+            JOIN ca_lam_viec ca ON ca.id=pc.id_ca_lam_viec
+            JOIN chi_nhanh cn ON cn.id=ca.id_chi_nhanh
             JOIN tai_khoan nv ON nv.id=pc.id_tai_khoan LEFT JOIN tai_khoan ql ON ql.id=p.id_nguoi_doi_soat
             """;
         var total=jdbc.queryForObject("""

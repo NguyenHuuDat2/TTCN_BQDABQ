@@ -41,10 +41,12 @@ public class LichSuBanHangController {
         String gioKetThuc, boolean thuNganChinh, String vaoCa, String raCa, String trangThaiPhien) {}
     public record ChiTietNhanVien(NhanVien nhanVien, Trang<LichLamViec> lichLamViec) {}
 
+    // Lấy chi nhánh từ ca thông qua phân công mở phiên, không dùng cột dư ở bảng phiên.
     private static final String FROM = """
         FROM hoa_don h
         JOIN phien_thu_ngan p ON p.id=h.id_phien_thu_ngan
-        JOIN ca_lam_viec ca ON ca.id=p.id_ca_lam_viec
+        JOIN phan_cong_ca pc_phien ON pc_phien.id=p.id_phan_cong_ca
+        JOIN ca_lam_viec ca ON ca.id=pc_phien.id_ca_lam_viec
         JOIN chi_nhanh cn ON cn.id=ca.id_chi_nhanh
         JOIN tai_khoan tk ON tk.id=h.id_thu_ngan
         LEFT JOIN khach_hang kh ON kh.id=h.id_khach_hang
@@ -245,7 +247,11 @@ public class LichSuBanHangController {
         String from="""
             FROM phan_cong_ca pc JOIN ca_lam_viec ca ON ca.id=pc.id_ca_lam_viec
             LEFT JOIN cham_cong_ca cc ON cc.id_phan_cong_ca=pc.id
-            LEFT JOIN phien_thu_ngan p ON p.id_ca_lam_viec=ca.id
+            LEFT JOIN phien_thu_ngan p ON p.id=COALESCE(cc.id_phien_thu_ngan,(
+                SELECT MAX(p2.id) FROM phien_thu_ngan p2
+                JOIN phan_cong_ca pc2 ON pc2.id=p2.id_phan_cong_ca
+                WHERE pc2.id_ca_lam_viec=ca.id
+            ))
             """+dk.sql;
         Long total=jdbc.queryForObject("SELECT COUNT(*) "+from,Long.class,dk.thamSo());
         var lich=jdbc.query("""
