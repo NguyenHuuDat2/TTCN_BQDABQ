@@ -639,7 +639,8 @@ function BanHangTheoPhien({ khoaBanNhap, idPhien }: { khoaBanNhap: string; idPhi
     ? Number(soDiemSuDung)
     : 0
 
-  const giamDiemTheoXu = diemSuDung * 10000
+  const GIA_TRI_MOT_DIEM = 10
+  const giamDiemTheoXu = diemSuDung * GIA_TRI_MOT_DIEM * 100
 
   const diemHopLe =
     diemNhapHopLe &&
@@ -1621,7 +1622,7 @@ function BanHangTheoPhien({ khoaBanNhap, idPhien }: { khoaBanNhap: string; idPhi
                       </div>
                     )}
                     <div className="small text-secondary mt-1">
-                      1 điểm = 100 VNĐ · Giảm từ điểm: {tienViet.format(giamDiemApDungTheoXu / 100)}
+                      1 điểm = 10 VNĐ · Giảm từ điểm: {tienViet.format(giamDiemApDungTheoXu / 100)}
                     </div>
                   </div>
                 </div>
